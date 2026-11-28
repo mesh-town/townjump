@@ -44,6 +44,10 @@ async fn refresh_joins_an_interface_that_appeared() {
     assert_eq!(r.joined_interfaces(), all);
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "Windows rejects a second IP_ADD_MEMBERSHIP on a held group (WSAEINVAL 10022, Linux and macOS: AddrInUse) and this test fakes a vanished interface while the socket stays a member"
+)]
 #[tokio::test]
 async fn refresh_forgets_a_vanished_interface_and_joins_it_again() {
     let Some(all) = host_interfaces() else { return };
