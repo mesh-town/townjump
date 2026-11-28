@@ -286,8 +286,13 @@ impl CongestionController {
 
     /// Marks the start of a transmit opportunity.
     pub(crate) fn on_transmit_start(&mut self, now: Instant) {
-        self.bbr
-            .on_transmit_start(self.app_limited > 0, self.mss, now);
+        if let Some(rate) =
+            self.bbr
+                .on_transmit_start(self.app_limited > 0, self.mss, self.cwnd, now)
+        {
+            self.pacing_bytes_per_ms = rate;
+            self.pacing.set_rate(rate);
+        }
         self.pacing.reset(now);
     }
 
@@ -369,3 +374,7 @@ mod rate_interval_tests;
 #[cfg(test)]
 #[path = "rtt_karn_tests.rs"]
 mod rtt_karn_tests;
+
+#[cfg(test)]
+#[path = "pacing_rate_tests.rs"]
+mod pacing_rate_tests;

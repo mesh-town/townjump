@@ -111,6 +111,7 @@ impl StreamInner {
             let inflight = self.inflight();
             // C: rs->losses is always 0 (udx.c:1747, before rack_detect_loss 1769)
             self.congestion.set_rtt_min(self.outgoing.rack().rtt_min_ms);
+            self.congestion.set_srtt(self.srtt);
             self.congestion.on_ack(&rate, 0, inflight, Instant::now());
         }
         if let Some((state, cwnd_before)) = zx_before {

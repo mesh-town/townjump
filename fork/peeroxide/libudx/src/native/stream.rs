@@ -69,6 +69,8 @@ mod mtu;
 #[cfg(test)]
 mod mtu_tests;
 mod outgoing;
+#[cfg(test)]
+mod pacing_rate_tests;
 mod path;
 #[cfg(test)]
 mod probe_loss_tests;

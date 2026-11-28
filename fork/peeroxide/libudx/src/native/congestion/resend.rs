@@ -7,6 +7,11 @@ impl CongestionController {
         self.rtt_min_ms = v;
     }
 
+    /// Stream smoothed RTT for the pacing rule (`0` — no measurement, as C `stream->srtt == 0`).
+    pub(crate) fn set_srtt(&mut self, srtt_ms: u32) {
+        self.bbr.set_srtt(srtt_ms);
+    }
+
     /// Packet retransmission (C `udx__rate_pkt_sent`): the flight start is set only if it did not exist yet
     /// (`udx_rate.c:8-15`, on retransmission `stream->seq != remote_acked`); the `retransmitted` mark is for Karn protection.
     pub(crate) fn on_packet_resent(&mut self, now: Instant) -> rate::PacketRateInfo {

@@ -79,4 +79,5 @@ fn ack(
 
 mod basics;
 mod bw;
+mod pacing_rate;
 mod probe_rtt;

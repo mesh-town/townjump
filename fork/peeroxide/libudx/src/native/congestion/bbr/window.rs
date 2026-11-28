@@ -3,11 +3,6 @@
 use super::*;
 
 impl BbrState {
-    /// Compute target pacing rate (bytes/ms).
-    pub(super) fn set_pacing_rate(&self, bw: f64, mss: u32, pacing_gain: f64) -> u32 {
-        (bw * mss as f64 * pacing_gain * BBR_PACING_MARGIN_PERCENT) as u32
-    }
-
     /// Compute new congestion window (packets).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn set_cwnd(

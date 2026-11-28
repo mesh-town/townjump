@@ -218,11 +218,11 @@ mod probe_rtt_exit_on_transmit {
         // C udx_bbr.c:134-148: app-limited transmit in ProbeRtt runs bbr_check_probe_rtt_done.
         let t0 = Instant::now();
         let mut b = in_probe_rtt(t0, 100);
-        b.on_transmit_start(false, MSS, at(t0, 300));
+        b.on_transmit_start(false, MSS, 10, at(t0, 300));
         assert_eq!(b.mode, BbrMode::ProbeRtt, "not app-limited: no check");
-        b.on_transmit_start(true, MSS, at(t0, 100));
+        b.on_transmit_start(true, MSS, 10, at(t0, 100));
         assert_eq!(b.mode, BbrMode::ProbeRtt, "dwell 100 ms is not over 200 ms");
-        b.on_transmit_start(true, MSS, at(t0, 250));
+        b.on_transmit_start(true, MSS, 10, at(t0, 250));
         assert_eq!(b.mode, BbrMode::ProbeBw);
         assert_eq!(b.cycle_index, 4);
     }
@@ -231,7 +231,7 @@ mod probe_rtt_exit_on_transmit {
     fn cwnd_comes_back_on_the_next_ack() {
         let t0 = Instant::now();
         let mut b = in_probe_rtt(t0, 100);
-        b.on_transmit_start(true, MSS, at(t0, 250));
+        b.on_transmit_start(true, MSS, 10, at(t0, 250));
         let cwnd = ack(
             &mut b,
             &sample(4, 250, 250, 50, true),
@@ -248,7 +248,7 @@ mod probe_rtt_exit_on_transmit {
         // C restores at once (udx_bbr.c:442-450), so bbr_save_cwnd on loss sees prior_cwnd.
         let t0 = Instant::now();
         let mut b = in_probe_rtt(t0, 100);
-        b.on_transmit_start(true, MSS, at(t0, 250));
+        b.on_transmit_start(true, MSS, 10, at(t0, 250));
         b.save_cwnd(4);
         assert_eq!(b.mode, BbrMode::ProbeBw);
         assert_eq!(b.prior_cwnd, 100);

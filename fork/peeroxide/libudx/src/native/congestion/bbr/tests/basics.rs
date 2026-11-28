@@ -143,9 +143,8 @@ fn test_save_cwnd() {
 
 #[test]
 fn test_set_pacing_rate_margin() {
-    let state = BbrState::new(100);
     // 1.0 packets/ms × 1180 bytes/pkt × 1.0 gain × 0.99 = 1168.2 → 1168
-    let pacing = state.set_pacing_rate(1.0, 1180, 1.0);
+    let pacing = BbrState::bw_to_pacing_rate(1.0, 1180, 1.0);
     assert_eq!(pacing, 1168);
 }
 

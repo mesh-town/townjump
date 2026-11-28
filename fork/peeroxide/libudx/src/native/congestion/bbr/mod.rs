@@ -60,6 +60,12 @@ pub(crate) struct BbrState {
     /// Z (`UDX_DIAG=z`, line `ZC`): branch of the last `set_cwnd` and its `target`; not written without `z`.
     zc_branch: &'static str,
     zc_target: u32,
+    /// C `stream->pacing_bytes_per_ms`, bytes/ms; 0 until the first rule application.
+    pacing_rate: u32,
+    /// C `bbr.has_seen_rtt`: the start-from-RTT rule has run.
+    has_seen_rtt: bool,
+    /// C `stream->srtt` (ms, 0 — no measurement), set by `set_srtt`.
+    srtt_ms: u32,
 }
 
 impl BbrState {
@@ -96,6 +102,9 @@ impl BbrState {
             extra_acked_idx: 0,
             zc_branch: "",
             zc_target: 0,
+            pacing_rate: 0,
+            has_seen_rtt: false,
+            srtt_ms: 0,
         }
     }
 
@@ -141,7 +150,7 @@ impl BbrState {
         // Exit on this ACK: C restores before set_pacing_rate / set_cwnd (udx_bbr.c:532-554).
         let cwnd = self.take_restored_cwnd(cwnd);
         let z = diag::mode().z;
-        let pacing = self.set_pacing_rate(self.bw, mss, self.pacing_gain);
+        let pacing = self.set_pacing_rate(self.bw, mss, cwnd, self.pacing_gain);
         let new_cwnd = self.set_cwnd(
             rs,
             acked,
@@ -171,18 +180,6 @@ impl BbrState {
         self.prev_ca_state = CaState::Loss;
     }
 
-    /// Handle start of a transmit opportunity.
-    pub(crate) fn on_transmit_start(&mut self, app_limited: bool, _mss: u32, now: Instant) {
-        if !app_limited {
-            return;
-        }
-        self.idle_restart = true;
-        self.ack_epoch_stamp = Some(now);
-        self.ack_epoch_acked = 0;
-        // C: udx_bbr.c:134-148 — in ProbeRtt only the dwell timer gates this exit.
-        self.check_probe_rtt_done(now);
-    }
-
     /// Returns the cwnd to save (used as ssthresh). Corresponds to `bbr_save_cwnd()` in C.
     pub(crate) fn save_cwnd(&mut self, cwnd: u32) {
         // A loss before the pending restore lands must see the cwnd C already restored.
@@ -206,6 +203,7 @@ impl BbrState {
 
 mod mode;
 mod model;
+mod pacing_rate;
 mod probe_rtt;
 mod window;
 
