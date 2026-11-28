@@ -52,11 +52,13 @@ jobs:
       # control probes are deaf: "the control is deaf", "the sniffer must hear a control probe"; positive
       # `ask_some(..).is_some()` answers never arrive either), so these 11 tests check nothing there.
       # They run on the Linux and Windows runners. The skip list is exact names: a renamed test turns
-      # this step red instead of being skipped silently.
+      # this step red instead of being skipped silently. `townjump-lan::lan_tests` is the same
+      # multicast (a responder socket plus a probe or raw listener); it is a separate step because
+      # `--exact` applies to all `--skip` filters at once, and there the substring skips the whole module.
       - name: Test (macOS, without multicast tests)
         if: runner.os == 'macOS'
         run: >-
-          cargo test --workspace --locked -- --exact
+          cargo test --workspace --locked --exclude townjump-lan -- --exact
           --skip lan_race_tests::added::destroyed_node_ignores_late_lan_registrations
           --skip lan_race_tests::added::discovery_off_starts_no_responder
           --skip lan_race_tests::discovery_off_sends_no_probe
@@ -68,6 +70,9 @@ jobs:
           --skip lan_race_tests::responder::destroyed_node_stops_answering
           --skip lan_race_tests::responder::lan_answers_only_once_the_server_accepts_handshakes
           --skip lan_race_tests::responder::suspended_node_does_not_answer_on_the_lan
+      - name: Test (macOS, townjump-lan without multicast tests)
+        if: runner.os == 'macOS'
+        run: cargo test -p townjump-lan --locked -- --skip 'lan_tests::'
 
   npm:
     name: npm packages
