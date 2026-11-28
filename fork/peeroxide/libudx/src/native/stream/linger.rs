@@ -68,6 +68,8 @@ impl Tomb {
         let (Some(udp), Some(home_udp)) = (inner.udp.as_ref(), home.upgrade()) else {
             return refuse(local_id, "no_udp");
         };
+        // A relayed stream moves packets outside the engine, so it has no valid final numbers for a reply;
+        // the reference also closes it silently, without DESTROY and without a tombstone (udx.c:2821-2824, :1550).
         if inner.relay_target.is_some() {
             return refuse(local_id, "relay");
         }

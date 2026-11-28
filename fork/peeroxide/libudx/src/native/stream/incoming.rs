@@ -266,6 +266,8 @@ pub(super) async fn process_incoming(
                     log_rto_failure(&guard, local_id, shutting_down, started.elapsed());
                     // The reader must not wait forever on a dead stream (as after a DESTROY, it gets a reset).
                     guard.end_reader_with_reset();
+                    // No DESTROY here, like the reference: it closes the stream with ETIMEDOUT and sends nothing
+                    // (udx.c:1197-1200). A late packet of the peer meets the tombstone (`linger.rs`), which answers it with DESTROY.
                     break;
                 };
                 timers.arm_rto(next);
