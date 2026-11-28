@@ -1,5 +1,5 @@
 //! F1 (on by default, `UDX_DIAG=nof1` reverts it): leave recovery by the header's cumulative ACK, not by SACK number. We do not touch env.
-use super::test_support::{send_more_at, stream_inner, with_sent};
+use super::test_support::{send_more_at, stream_inner, with_queued, with_sent};
 use super::*;
 use std::time::Duration;
 
@@ -156,4 +156,21 @@ fn default_mode_exits_recovery_only_by_cumulative_ack() {
     send_more_at(&mut inner, 1, Instant::now());
     let _ = inner.apply_acks(13, &[]);
     assert_eq!(inner.congestion.ca_state, CaState::Open);
+}
+
+/// The port numbers a write when it is queued (`outgoing.rs:44`), C when it is sent (`udx.c:797`, `808`):
+/// the boundary is the highest sent + 1, not `next_seq`.
+#[test]
+fn rack_entry_ignores_queued_unsent_numbers() {
+    let mut inner = stream_inner();
+    with_sent(&mut inner, 0, 10);
+    with_queued(&mut inner, 10);
+    with_queued(&mut inner, 11);
+    inner.next_seq = 20; // a write up to 19 is numbered, 10 and 11 wait in send_queue
+    inner.on_sack(&[SackRange { start: 5, end: 10 }]);
+    assert_eq!(inner.detect_losses(), 5);
+    assert_eq!(
+        inner.congestion.high_seq, 10,
+        "highest sent + 1, not next_seq"
+    );
 }

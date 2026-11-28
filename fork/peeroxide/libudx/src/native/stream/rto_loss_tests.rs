@@ -3,7 +3,7 @@
 use super::*;
 use crate::native::congestion::CaState;
 use crate::native::header::SackRange;
-use crate::native::stream::test_support::{stream_inner, with_sent};
+use crate::native::stream::test_support::{stream_inner, with_queued, with_sent};
 use crate::native::stream::{DEFAULT_RWND, Seq};
 use std::time::{Duration, Instant};
 
@@ -41,6 +41,18 @@ mod rto_marks {
         with_sent(&mut inner, 0, 8);
         inner.on_rto_fire();
         assert_eq!(inner.congestion.high_seq, 8);
+        assert_eq!(inner.congestion.ca_state, CaState::Loss);
+    }
+
+    /// The boundary is the highest sent + 1 (wrapping), not `next_seq`: queued numbers do not count.
+    #[test]
+    fn rto_entry_ignores_queued_and_wraps() {
+        let mut inner = stream_inner();
+        with_sent(&mut inner, u32::MAX - 1, 2); // keys MAX-1, MAX
+        with_queued(&mut inner, 0);
+        inner.next_seq = 5;
+        inner.on_rto_fire();
+        assert_eq!(inner.congestion.high_seq, 0);
         assert_eq!(inner.congestion.ca_state, CaState::Loss);
     }
 
