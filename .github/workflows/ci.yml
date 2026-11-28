@@ -43,6 +43,56 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Temporary: records why multicast is deaf on the hosted runner; remove once the cause is in the wiki.
+      - name: macOS multicast diagnostics
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          sw_vers
+          ifconfig | grep -E '^[a-z]|inet |status|flags'
+          netstat -rn -f inet | head -20
+          /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate || true
+          python3 - <<'PY'
+          import errno, re, socket, struct, subprocess
+          GROUP = "239.255.84.74"  # townjump-lan DEFAULT_GROUP
+          out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
+          addrs, cur = [], None
+          for line in out.splitlines():
+              m = re.match(r"^(\S+?):", line)
+              if m:
+                  cur = m.group(1)
+              m = re.match(r"\s+inet (\d+\.\d+\.\d+\.\d+)", line)
+              if m and cur and not m.group(1).startswith("127."):
+                  addrs.append((cur, m.group(1)))
+          if not addrs:
+              print("no non-loopback IPv4 address found")
+          for iface, ip in addrs:
+              rx = tx = None
+              try:
+                  rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                  rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                  rx.bind(("", 0))
+                  port = rx.getsockname()[1]
+                  rx.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                                socket.inet_aton(GROUP) + socket.inet_aton(ip))
+                  rx.settimeout(1.0)
+                  tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                  tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                  tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+                  tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+                  tx.sendto(b"probe", (GROUP, port))
+                  try:
+                      rx.recv(64)
+                      print(f"{iface} {ip}: heard")
+                  except socket.timeout:
+                      print(f"{iface} {ip}: deaf")
+              except OSError as e:
+                  print(f"{iface} {ip}: error {e.errno} {errno.errorcode.get(e.errno, '')}")
+              finally:
+                  for s in (rx, tx):
+                      if s:
+                          s.close()
+          PY
       # Tests that need Node and the JS reference (interop/setup-js.sh) are #[ignore]d, so this
       # step needs no Node setup on any OS.
       - name: Test
