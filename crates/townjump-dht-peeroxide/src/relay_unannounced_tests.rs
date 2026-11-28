@@ -15,6 +15,10 @@ const POLL_STEP: Duration = Duration::from_millis(200);
 const POLL_TRIES: usize = 50;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(
+    windows,
+    ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+)]
 async fn server_reaches_unannounced_relay_after_set() {
     let net = native_testnet(DEFAULT_SIZE).await;
     let (_relay_net, relay) = unannounced_relay().await;

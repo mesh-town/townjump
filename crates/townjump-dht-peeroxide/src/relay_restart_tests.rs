@@ -20,6 +20,10 @@ mod relay_closed_and_recreated_on_the_same_key {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(
+        windows,
+        ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+    )]
     async fn keeps_its_public_key() {
         let f = setup().await;
 
@@ -29,6 +33,10 @@ mod relay_closed_and_recreated_on_the_same_key {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(
+        windows,
+        ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+    )]
     async fn pairs_a_new_couple() {
         let f = setup().await;
 

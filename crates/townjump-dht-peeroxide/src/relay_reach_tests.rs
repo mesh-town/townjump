@@ -178,6 +178,10 @@ mod relay_without_self_announce {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(
+        windows,
+        ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+    )]
     async fn still_pairs_peers_that_know_its_address() {
         let f = setup_unannounced().await;
         let client = ConnectOpts {

@@ -44,6 +44,10 @@ mod client_in_the_list {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(
+        windows,
+        ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+    )]
     async fn echoes_through_the_relay() {
         let f = setup().await;
 
@@ -53,6 +57,10 @@ mod client_in_the_list {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(
+        windows,
+        ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+    )]
     async fn one_pairing_is_counted() {
         let f = setup().await;
 
@@ -68,6 +76,10 @@ mod refused_client_followed_by_a_listed_one {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(
+        windows,
+        ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+    )]
     async fn only_the_listed_one_grows_the_pairing_counter() {
         let f = setup().await;
         let before = f.relay.stats().pairings_matched;

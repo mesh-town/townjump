@@ -245,16 +245,28 @@ async fn both_ends_close(stop: Stop, limit: Duration) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(
+    windows,
+    ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+)]
 async fn idle_relayed_conn_closes_when_relay_closes() {
     both_ends_close(Stop::Close, Duration::from_secs(10)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(
+    windows,
+    ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+)]
 async fn idle_relayed_conn_closes_when_relay_dropped() {
     both_ends_close(Stop::Drop, Duration::from_secs(10)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(
+    windows,
+    ignore = "a relayed pairing of loopback testnet nodes aborts on Windows (RELAY_ABORTED); a 127.0.0.1 socket cannot send to a LAN address there"
+)]
 async fn idle_relayed_conn_closes_when_relay_killed() {
     both_ends_close(Stop::Kill, Duration::from_secs(40)).await;
 }
