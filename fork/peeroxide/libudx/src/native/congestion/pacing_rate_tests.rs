@@ -25,10 +25,10 @@ fn first_ack_paces_from_srtt_like_c() {
         (10.0 / 100.0 * f64::from(mss) * BBR_HIGH_GAIN * BBR_PACING_MARGIN_PERCENT) as u32;
     assert_eq!(c.pacing_bytes_per_ms, expected);
     assert!(c.pacing_delay(0, t0 + ms(100)).is_zero());
-    assert!(
-        c.pacing.available() >= 20 * mss,
-        "available {}",
-        c.pacing.available()
+    assert_eq!(
+        c.pacing.available(),
+        100 * expected,
+        "the bucket refills at the rate of the first ACK"
     );
 }
 
@@ -41,6 +41,22 @@ fn probe_bw_restart_paces_at_unit_gain() {
     c.on_transmit_start(Instant::now());
     assert_eq!(c.pacing_bytes_per_ms, unit_gain_rate(1.0, mss));
     assert_eq!(c.pacing_bytes_per_ms, 1168);
+}
+
+#[test]
+fn probe_bw_restart_sets_bucket_rate() {
+    let mss = 1180;
+    let mut c = CongestionController::new(mss, 100);
+    c.bbr.test_probe_bw(1.0, 0.75);
+    c.pacing.set_rate(876); // the rate of the last ACK at gain 0.75
+    let t0 = Instant::now();
+    c.on_transmit_start(t0);
+    let _ = c.pacing_delay(0, t0 + ms(10));
+    assert_eq!(
+        c.pacing.available(),
+        10 * 1168,
+        "the bucket refills at gain 1.0 after restart"
+    );
 }
 
 #[test]
