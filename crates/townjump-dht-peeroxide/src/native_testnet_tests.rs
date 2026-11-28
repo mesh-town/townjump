@@ -1,7 +1,7 @@
 // Helpers for end-to-end adapter tests on a native DHT network of the fork, in this process: no node, no `#[ignore]`.
 // The nodes sit on 127.0.0.1 and are open, so a client goes straight to an open server and a relay never pairs:
 // clients and servers of relay tests come from `firewalled_dht`, and the client is limited to the relay by `relay_only`.
-// Relays bind the LAN address (`relay_try`): peers on one host reach a relay by its advertised LAN address.
+// Relays bind 0.0.0.0 (`relay_try`), as in production: peers on one host reach a relay by its advertised LAN address.
 // Used by relay_admit_tests, relay_restart_tests, relay_reach_tests (and the relay path tests of the next module).
 #![allow(dead_code)]
 use crate::bootstrap::BootstrapPlan;
@@ -104,21 +104,22 @@ impl NativeTestnet {
         PeeroxideDht::new(node)
     }
 
-    /// `create_relay_with` under a time limit, on the LAN address (see `relay_try`).
+    /// `create_relay_with` under a time limit, on 0.0.0.0 (see `relay_try`).
     pub(super) async fn relay_with(&self, opts: RelayOpts) -> PeeroxideRelay {
         let created = self.relay_try(opts);
         let relay = within(ACCEPT_WAIT, "create_relay_with", created).await;
         relay.expect("create_relay_with")
     }
 
-    /// `create_relay_with`, but the relay node binds the first LAN IPv4 address instead of 127.0.0.1.
+    /// `create_relay_with`, but the relay node binds 0.0.0.0 (as in production) instead of 127.0.0.1.
     /// Peers on one host take the same-host LAN shortcut to the relay (`local_connection` is on for the relay
     /// connection, as in JS) and dial the relay's advertised LAN address: a relay bound to 127.0.0.1 is not there.
-    /// In production the relay binds 0.0.0.0 and listens on every address, so only this loopback testnet needs it.
+    /// A socket bound to a LAN address does not send to loopback on Windows
+    /// (WSAEADDRNOTAVAIL), so the relay listens on every address; the loopback testnet then sees it as 127.0.0.1.
     pub(super) async fn relay_try(&self, opts: RelayOpts) -> Result<PeeroxideRelay, DhtError> {
         let plan = BootstrapPlan::parse(self.factory.bootstrap.as_deref())?;
         let mut config = self.factory.node_config(&plan);
-        config.dht.host = lan_host();
+        config.dht.host = "0.0.0.0".to_string();
         start_relay(config, opts).await
     }
 

@@ -2,7 +2,7 @@
 // published address, and a relay without self-announce that is reached by address only.
 // Native network of the fork in this process, clients limited to the relay (`relay_only`).
 use crate::native_testnet_tests::{
-    DEFAULT_SIZE, NativeTestnet, free_udp_port, lan_host, native_testnet, poll_stats,
+    DEFAULT_SIZE, NativeTestnet, free_udp_port, native_testnet, poll_stats,
 };
 use crate::{NatKind, PeeroxideRelay, RelayOpts, RelayReachability};
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -264,8 +264,7 @@ fn opts_with_key() -> RelayOpts {
     }
 }
 
-/// The address a test relay binds (`relay_try`: the LAN address of this machine) with `port`.
+/// The address a test relay publishes: the loopback testnet observes a relay bound to 0.0.0.0 as 127.0.0.1.
 fn relay_host(port: u16) -> SocketAddrV4 {
-    let host: Ipv4Addr = lan_host().parse().expect("LAN IPv4 address");
-    SocketAddrV4::new(host, port)
+    SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
 }
