@@ -145,14 +145,14 @@ mod retransmission {
     }
 
     #[test]
-    fn recovery_boundary_is_the_last_sent_number() {
+    fn recovery_boundary_is_the_next_number_to_send() {
         // given: the same SACK; entering Recovery records the boundary
         let mut inner = sent_stream(MAX - 2, 6);
         inner.on_sack(&[SackRange { start: 1, end: 3 }]);
         // when
         inner.detect_losses();
-        // then: the boundary is 2 (the last sent), not MAX (the numeric maximum)
-        assert_eq!(inner.congestion.high_seq, 2);
+        // then: the boundary is 3 (the next to send, C `stream->seq`), not MAX+1 numerically
+        assert_eq!(inner.congestion.high_seq, 3);
     }
 }
 

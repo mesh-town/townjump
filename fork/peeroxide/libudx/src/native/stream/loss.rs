@@ -132,12 +132,12 @@ impl StreamInner {
         let was_open = self.congestion.ca_state == CaState::Open;
         self.count_losses(&lost_seqs);
 
-        // Record the recovery boundary: when all packets up to high_seq
-        // are ACK'd, we can exit Recovery → Open.
+        // Record the recovery boundary: the next number to be sent (C `udx.c:1109`,
+        // `high_seq = stream->seq`); a cumulative ACK strictly past it leaves Recovery → Open.
         if was_open && self.congestion.ca_state == CaState::Recovery {
             self.zp.marks_enter += lost_seqs.len() as u64;
             if let Some(&Seq(max_seq)) = self.outgoing.keys().last() {
-                self.congestion.high_seq = max_seq;
+                self.congestion.high_seq = max_seq.wrapping_add(1);
             }
             if diag_z {
                 diag::enter(

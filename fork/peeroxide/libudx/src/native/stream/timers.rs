@@ -54,7 +54,8 @@ impl StreamInner {
         let Some(&Seq(max_seq)) = self.outgoing.keys().last() else {
             return;
         };
-        self.congestion.high_seq = max_seq;
+        // C `udx.c:1177`: `high_seq = stream->seq`, the next number to be sent.
+        self.congestion.high_seq = max_seq.wrapping_add(1);
     }
 
     fn fail_writes_timed_out(&mut self) {

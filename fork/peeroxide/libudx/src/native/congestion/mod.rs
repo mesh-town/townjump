@@ -70,7 +70,7 @@ pub(crate) struct CongestionController {
     pub(crate) delivered_ts: Option<Instant>,
     /// Current congestion-avoidance state (open / recovery / loss).
     pub(crate) ca_state: CaState,
-    /// Highest sequence number at the time loss/recovery was entered.
+    /// The next sequence number to be sent when loss was entered (C `stream->seq`, udx.c:1109, 1177).
     pub(crate) high_seq: u32,
     /// Current congestion window in packets.
     pub(crate) cwnd: u32,

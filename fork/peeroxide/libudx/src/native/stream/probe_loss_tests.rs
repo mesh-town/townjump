@@ -60,14 +60,14 @@ fn lost_probe_alone_does_not_enter_recovery() {
     assert_eq!(inner.congestion.high_seq, 0);
 }
 
-/// Holes on probe 0 and on data 1: enters `Recovery`, `high_seq` is the highest sent number. The same holds for upstream.
+/// Holes on probe 0 and on data 1: enters `Recovery`, `high_seq` is the next number to send (C `stream->seq`). The same holds for upstream.
 #[test]
 fn lost_probe_together_with_data_enters_recovery() {
     let mut inner = sent_with_probes(&[0]);
     sack(&mut inner, 2, 10);
     assert_eq!(inner.detect_losses(), 2);
     assert_eq!(inner.congestion.ca_state, CaState::Recovery);
-    assert_eq!(inner.congestion.high_seq, 9);
+    assert_eq!(inner.congestion.high_seq, 10);
 }
 
 /// A batch of one probe, then a batch with a data loss: the first accumulates nothing, the second enters `Recovery`.

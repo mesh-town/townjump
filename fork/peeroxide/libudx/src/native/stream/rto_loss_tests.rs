@@ -34,6 +34,16 @@ mod rto_marks {
         assert_eq!(inner.congestion.ca_state, CaState::Loss);
     }
 
+    /// C `udx.c:1177`: `high_seq = stream->seq`, the next number to be sent.
+    #[test]
+    fn rto_entry_sets_high_seq_to_next_sent() {
+        let mut inner = stream_inner();
+        with_sent(&mut inner, 0, 8);
+        inner.on_rto_fire();
+        assert_eq!(inner.congestion.high_seq, 8);
+        assert_eq!(inner.congestion.ca_state, CaState::Loss);
+    }
+
     #[test]
     fn rto_spares_packets_younger_than_rack_rtt() {
         // given: 6 packets; 0-3 sent 1 s ago, 4 — 300 ms, 5 — 100 ms; SACK 4 (rack.rtt ≈ 300 ms)
