@@ -32,8 +32,18 @@ enum Relay {
     Process(Child),
 }
 
-/// The `probe_relay` example binary, built (a no-op when current) into the target directory of this run.
+/// The `probe_relay` example binary: `TOWNJUMP_PROBE_RELAY` (a prebuilt path, for hosts without cargo) or
+/// built (a no-op when current) into the target directory of this run.
 fn probe_relay_bin() -> PathBuf {
+    if let Some(path) = std::env::var_os("TOWNJUMP_PROBE_RELAY") {
+        let bin = PathBuf::from(path);
+        assert!(
+            bin.exists(),
+            "TOWNJUMP_PROBE_RELAY not found: {}",
+            bin.display()
+        );
+        return bin;
+    }
     let target = match std::env::var_os("CARGO_TARGET_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => {
@@ -58,7 +68,10 @@ fn probe_relay_bin() -> PathBuf {
         .status()
         .expect("run cargo build");
     assert!(status.success(), "building probe_relay failed");
-    let bin = target.join("debug").join("examples").join("probe_relay");
+    let bin = target
+        .join("debug")
+        .join("examples")
+        .join(format!("probe_relay{}", std::env::consts::EXE_SUFFIX));
     assert!(bin.exists(), "probe_relay not found at {}", bin.display());
     bin
 }

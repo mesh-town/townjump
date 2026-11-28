@@ -3,6 +3,7 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the JS testnet: node and .tmp/npm-holesail"]
 async fn lan_discovery_errors_do_not_fail_the_dht_path() {
     let _lan = LAN.lock().await;
     let net = support::start_testnet();

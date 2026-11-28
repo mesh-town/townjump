@@ -1,5 +1,6 @@
 // Tests of the LAN part of the adapter: responder lifecycle, the race of `connect`, the probe trigger (virtual time).
 // Every test has its own group port; nodes without peers talk over loopback, the JS testnet gives a live DHT.
+// ci.yml skips the multicast tests of this module on the hosted macOS runner by exact name.
 use crate::dht::PeeroxideDht;
 use crate::factory::PeeroxideFactory;
 use crate::lan_race::{ProbeStart, SILENCE, Table, wait_start};
@@ -168,6 +169,7 @@ async fn lan_wins_when_the_dht_has_no_nodes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the JS testnet: node and .tmp/npm-holesail"]
 async fn dht_wins_when_nobody_answers_on_the_lan() {
     let _lan = LAN.lock().await;
     let net = support::start_testnet();
@@ -196,6 +198,7 @@ async fn dht_wins_when_nobody_answers_on_the_lan() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the JS testnet: node and .tmp/npm-holesail"]
 async fn falls_back_to_the_dht_when_the_lan_reply_points_to_nobody() {
     let _lan = LAN.lock().await;
     let net = support::start_testnet();

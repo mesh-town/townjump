@@ -23,6 +23,7 @@ fn target(key: &KeyPair) -> [u8; 32] {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the JS testnet: node and .tmp/npm-holesail"]
 async fn fails_with_peer_not_found_when_the_live_dht_does_not_know_the_key() {
     let _lan = LAN.lock().await;
     let net = support::start_testnet();
