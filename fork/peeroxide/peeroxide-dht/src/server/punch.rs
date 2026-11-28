@@ -90,7 +90,8 @@ async fn socket_and_port(puncher: &Holepuncher) -> Result<(UdxSocket, u16), Hype
     Ok((socket, port))
 }
 
-/// Runs the puzzle in its own task. When `punch()` refuses early, the reflector keeps answering
+/// Runs the puzzle in its own task; a stop (or a dropped sender) ends even a running `punch()`.
+/// When `punch()` refuses early, the reflector keeps answering
 /// until the returned sender is dropped or `linger` passes; then the puzzle is destroyed (an
 /// abandoned puzzle would keep its socket alive through the reflector).
 fn spawn_puzzle(
@@ -104,7 +105,14 @@ fn spawn_puzzle(
         let Ok(rt) = UdxRuntime::new() else {
             return puncher.destroy();
         };
-        if !puncher.punch(&pool, &rt).await {
+        // `punch()` keeps all its state in `puncher` (sockets, recv tasks), which `destroy()` frees,
+        // so a stop (or a dropped sender) may cancel it mid-flight, like JS `destroy()` ending the loop.
+        let mut stop_rx = stop_rx;
+        let refused = tokio::select! {
+            _ = &mut stop_rx => false,
+            punched = puncher.punch(&pool, &rt) => !punched,
+        };
+        if refused {
             tracing::debug!(
                 firewall = puncher.nat.firewall,
                 "server: puzzle punch returned false, lingering"

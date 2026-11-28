@@ -51,6 +51,10 @@ fn run_child(scenario: &str) {
 }
 
 async fn settle(label: &str, base_fds: usize, base_tasks: usize) {
+    settle_within(label, base_fds, base_tasks, Duration::from_secs(5)).await;
+}
+
+async fn settle_within(label: &str, base_fds: usize, base_tasks: usize, limit: Duration) {
     let start = Instant::now();
     loop {
         let (f, t) = (fds(), tasks());
@@ -60,7 +64,7 @@ async fn settle(label: &str, base_fds: usize, base_tasks: usize) {
         if f <= base_fds + FD_SLACK && t <= base_tasks + TASK_SLACK {
             return println!("OK {msg}");
         }
-        assert!(start.elapsed() < Duration::from_secs(5), "{msg}");
+        assert!(start.elapsed() < limit, "{msg}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -114,6 +118,44 @@ async fn linger_scenario() {
     drop(stops);
 }
 
+/// A puzzle whose `punch()` runs for ~35 s: random local NAT, consistent remote, verified
+/// address that never answers.
+async fn running_puzzle(pool: &SocketPool, rt: &UdxRuntime) -> Holepuncher {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut puncher = Holepuncher::new(pool, rt, true, false, FIREWALL_CONSISTENT, tx)
+        .await
+        .expect("Holepuncher::new");
+    puncher.nat.firewall = FIREWALL_RANDOM;
+    let silent = Ipv4Peer {
+        host: "127.0.0.1".into(),
+        port: 9,
+    };
+    puncher.update_remote(true, FIREWALL_CONSISTENT, &[silent], Some("127.0.0.1"));
+    puncher
+}
+
+async fn running_punch_scenario() {
+    let pool = SocketPool::new("127.0.0.1".into());
+    let rt = UdxRuntime::new().expect("runtime");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (base_fds, base_tasks) = (fds(), tasks());
+    let mut stops = Vec::new();
+    for _ in 0..N {
+        let puncher = running_puzzle(&pool, &rt).await;
+        stops.push(spawn_puzzle(puncher, PUZZLE_LINGER, None));
+    }
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(fds() > base_fds, "punch never started");
+    drop(stops);
+    settle_within(
+        "running punch",
+        base_fds,
+        base_tasks,
+        Duration::from_secs(2),
+    )
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn puzzle_child() {
     let Ok(scenario) = std::env::var("PUZZLE_SCENARIO") else {
@@ -122,6 +164,7 @@ async fn puzzle_child() {
     match scenario.as_str() {
         "dropped" => dropped_state_scenario().await,
         "linger" => linger_scenario().await,
+        "running" => running_punch_scenario().await,
         other => panic!("unknown PUZZLE_SCENARIO {other}"),
     }
 }
@@ -134,6 +177,11 @@ fn dropped_state_releases_early_refused_puzzle() {
 #[test]
 fn linger_timeout_releases_early_refused_puzzle() {
     run_child("linger");
+}
+
+#[test]
+fn dropped_state_stops_running_punch() {
+    run_child("running");
 }
 
 #[test]
