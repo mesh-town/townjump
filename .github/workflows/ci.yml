@@ -46,7 +46,28 @@ jobs:
       # Tests that need Node and the JS reference (interop/setup-js.sh) are #[ignore]d, so this
       # step needs no Node setup on any OS.
       - name: Test
+        if: runner.os != 'macOS'
         run: cargo test --workspace --locked
+      # On the hosted macOS runner multicast does not reach a listener on the same host (the tests' own
+      # control probes are deaf: "the control is deaf", "the sniffer must hear a control probe"; positive
+      # `ask_some(..).is_some()` answers never arrive either), so these 11 tests check nothing there.
+      # They run on the Linux and Windows runners. The skip list is exact names: a renamed test turns
+      # this step red instead of being skipped silently.
+      - name: Test (macOS, without multicast tests)
+        if: runner.os == 'macOS'
+        run: >-
+          cargo test --workspace --locked -- --exact
+          --skip lan_race_tests::added::destroyed_node_ignores_late_lan_registrations
+          --skip lan_race_tests::added::discovery_off_starts_no_responder
+          --skip lan_race_tests::discovery_off_sends_no_probe
+          --skip lan_race_tests::fail::lan_path_after_a_destroy_during_the_wait_sends_no_probe
+          --skip lan_race_tests::lan_wins_when_the_dht_has_no_nodes
+          --skip lan_race_tests::responder::a_registration_after_resume_is_not_paused
+          --skip lan_race_tests::responder::a_responder_started_while_suspended_is_silent_until_resume
+          --skip lan_race_tests::responder::close_stops_lan_answers
+          --skip lan_race_tests::responder::destroyed_node_stops_answering
+          --skip lan_race_tests::responder::lan_answers_only_once_the_server_accepts_handshakes
+          --skip lan_race_tests::responder::suspended_node_does_not_answer_on_the_lan
 
   npm:
     name: npm packages
