@@ -255,6 +255,7 @@ mod probe_rtt_exit_on_transmit {
     }
 }
 
+/// An RTO while in ProbeRtt with a shrunken window must not lower the saved window
 /// (C `bbr_save_cwnd`: in ProbeRtt or after a loss the saved value only grows).
 #[test]
 fn rto_in_probe_rtt_keeps_saved_cwnd() {
