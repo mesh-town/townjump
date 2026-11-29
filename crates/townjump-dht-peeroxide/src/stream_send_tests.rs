@@ -118,9 +118,11 @@ async fn tunnel_send_does_not_wait_for_ack_per_chunk() {
         .await
         .expect("read task");
     assert_same(&got, &sent, "tunnel: 8 MiB through conn_piper");
+    // A flush waiting for an ACK per chunk gives close to CHUNKS waits; a 2-core CI runner gives 65-85 by scheduling
+    // alone (fewer ACKs land before the next flush), so the bound sits between the two.
     let waited = waited.load(SeqCst);
     assert!(
-        waited <= CHUNKS / 8,
+        waited <= CHUNKS / 4,
         "flush waited for an ACK {waited} times out of {CHUNKS} chunks: the write waits for an ACK per chunk again"
     );
 }
