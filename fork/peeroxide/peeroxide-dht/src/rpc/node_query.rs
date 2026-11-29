@@ -30,6 +30,14 @@ impl DhtNode {
         values: Option<mpsc::UnboundedSender<QueryReply>>,
         reply_tx: oneshot::Sender<Result<Vec<QueryReply>, DhtError>>,
     ) {
+        // JS dht-rpc/lib/io.js:315 `createRequest` has no suspended guard, but `suspend` closed the
+        // sockets (io.js:173-196), so such a query ends only by request timeouts. Here no request
+        // can be created while suspended, so the query would never finish: refuse it at once,
+        // like a ping (`unavailable`).
+        if self.is_suspended() {
+            let _ = reply_tx.send(Err(self.unavailable()));
+            return;
+        }
         let own_id = {
             let table = match self.table.lock() {
                 Ok(t) => t,

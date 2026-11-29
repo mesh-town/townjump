@@ -39,7 +39,7 @@ async fn suspend_then_quick_resume_reports_suspended() {
     for round in 0..100u64 {
         // The first poll hands the query to the actor, so `suspend` below is ordered after it.
         let mut query = Box::pin(b.find_node([round as u8; 32]));
-        let early = timeout(Duration::from_micros(100 + 20 * round), &mut query).await;
+        let early = timeout(Duration::from_micros(20 * (round % 10)), &mut query).await;
         if let Ok(done) = early {
             assert!(done.is_ok(), "round {round}: got {done:?}");
             continue;
@@ -59,4 +59,19 @@ async fn suspend_then_quick_resume_reports_suspended() {
         cut_off > 0,
         "no round cut a query off: the test measured nothing"
     );
+}
+
+#[tokio::test]
+async fn query_during_suspend_does_not_hang() {
+    let (_rt, _a, b) = pair().await;
+    b.suspend().await.expect("suspend");
+    let ended = timeout(Duration::from_secs(2), b.find_node([9u8; 32]))
+        .await
+        .expect("a query during suspend must not hang");
+    assert!(matches!(ended, Err(DhtError::Suspended)), "got {ended:?}");
+    b.resume().await.expect("resume");
+    timeout(Duration::from_secs(5), b.find_node([9u8; 32]))
+        .await
+        .expect("query after resume ends")
+        .expect("query after resume works");
 }
