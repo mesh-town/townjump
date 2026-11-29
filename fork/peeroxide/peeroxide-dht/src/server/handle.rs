@@ -21,6 +21,29 @@ use crate::hyperdht_messages::RelayInfo;
 /// Capacity of the channel of incoming connections; a full channel drops new ones.
 const INCOMING_CAPACITY: usize = 16;
 
+/// Held by `listen` while it waits for the announce: a dropped future (the caller gave up)
+/// undoes the start like a failed announce, so the server is `Idle` again.
+struct StartGuard<'a> {
+    server: &'a Server,
+    target: [u8; 32],
+    armed: bool,
+}
+
+impl StartGuard<'_> {
+    /// The announce ended: `listen` itself finishes the start (or rolls it back).
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StartGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.server.rollback(&self.target);
+        }
+    }
+}
+
 enum Phase {
     Idle,
     Starting,
@@ -78,14 +101,21 @@ impl Server {
         let target = hash(&key_pair.public_key);
         self.dht.register_server(&target);
         let _ = self.cmd_tx.send(Command::Listen(key_pair.clone(), target));
+        let guard = StartGuard {
+            server: self,
+            target,
+            armed: true,
+        };
         match self.dht.announce_server(target, &key_pair).await {
             Ok(announced) => {
+                guard.disarm();
                 let _ = self
                     .cmd_tx
                     .send(Command::SetRelays(announced.relays.clone()));
                 self.promote(key_pair, &announced.relays).await
             }
             Err(e) => {
+                guard.disarm();
                 self.rollback(&target);
                 Err(e)
             }
@@ -237,3 +267,7 @@ mod tests;
 #[cfg(test)]
 #[path = "handle_unannounced_tests.rs"]
 mod unannounced_tests;
+
+#[cfg(test)]
+#[path = "handle_cancel_tests.rs"]
+mod cancel_tests;
