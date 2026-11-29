@@ -41,11 +41,8 @@ impl DhtHandle {
 }
 
 /// What a query gets when its result channel was dropped without a result.
-pub(super) fn dropped_query_error(suspended: bool) -> DhtError {
-    match suspended {
-        true => DhtError::Suspended,
-        false => DhtError::ChannelClosed,
-    }
+pub(super) fn dropped_query_error(cutoff: Option<DhtError>) -> DhtError {
+    cutoff.unwrap_or(DhtError::ChannelClosed)
 }
 
 impl DhtNode {
@@ -73,6 +70,9 @@ impl DhtNode {
     /// Everything that waited for an answer is failed; queries are dropped (their waiters
     /// see `Suspended`). Pings of the routing table keep the table as it is.
     fn forget_requests(&mut self) {
+        for (_, cutoff) in self.query_cutoff.drain() {
+            let _ = cutoff.send(DhtError::Suspended);
+        }
         self.active_queries.clear();
         self.tid_to_query.clear();
         self.bootstrap_query_id = None;
@@ -133,3 +133,7 @@ fn fail_suspended(request: StandaloneRequest) {
 #[cfg(test)]
 #[path = "rpc_suspend_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rpc_suspend_query_tests.rs"]
+mod query_tests;

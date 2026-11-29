@@ -3,7 +3,6 @@
 //! Neighbours: `node_command` starts queries; `requests` has `DeferredReply`.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use tokio::sync::{mpsc, oneshot};
 
@@ -69,15 +68,17 @@ impl DhtNode {
         self.dispatch_query_requests(query_id, reqs);
         self.active_queries.insert(query_id, q);
 
-        let suspended = Arc::clone(&self.suspended);
+        let (cutoff_tx, cutoff_rx) = oneshot::channel::<DhtError>();
+        self.query_cutoff.insert(query_id, cutoff_tx);
         tokio::spawn(async move {
             match result_rx.await {
                 Ok(result) => {
                     let _ = reply_tx.send(Ok(result.closest_replies));
                 }
                 Err(_) => {
-                    let dropped = suspended.load(Ordering::SeqCst);
-                    let _ = reply_tx.send(Err(dropped_query_error(dropped)));
+                    // The actor states the reason before it drops the query; no reason means
+                    // the node itself is gone.
+                    let _ = reply_tx.send(Err(dropped_query_error(cutoff_rx.await.ok())));
                 }
             }
         });
@@ -124,6 +125,7 @@ impl DhtNode {
     /// Query is gone (finished, aborted, dropped): its requests stop (no retry, no timeout)
     /// and its tids leave `tid_to_query`. The routing table is not touched.
     pub(super) fn on_query_removed(&mut self, query_id: u64) {
+        self.query_cutoff.remove(&query_id);
         self.io.cancel_owner(Owner::Query(query_id));
         self.tid_to_query.retain(|_, (id, _)| *id != query_id);
         if self.bootstrap_query_id == Some(query_id) {

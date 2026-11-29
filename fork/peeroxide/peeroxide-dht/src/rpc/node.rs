@@ -45,6 +45,9 @@ pub(super) struct DhtNode {
 
     pub(super) active_queries: HashMap<u64, Query>,
     pub(super) tid_to_query: HashMap<u16, (u64, bool)>,
+    /// Per active user query: how to tell its caller the query was cut off (suspend) before a
+    /// result came. Decided in the actor, so a quick resume cannot turn it into `ChannelClosed`.
+    pub(super) query_cutoff: HashMap<u64, oneshot::Sender<DhtError>>,
     pub(super) standalone_tids: HashMap<u16, StandaloneRequest>,
     pub(super) next_query_id: u64,
 
@@ -251,6 +254,7 @@ pub(super) async fn build_node(
         bootstrap_waiters: Vec::new(),
         active_queries: HashMap::new(),
         tid_to_query: HashMap::new(),
+        query_cutoff: HashMap::new(),
         standalone_tids: HashMap::new(),
         next_query_id: 0,
         cmd_rx,
