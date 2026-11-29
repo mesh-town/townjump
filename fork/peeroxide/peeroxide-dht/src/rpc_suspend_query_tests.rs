@@ -2,6 +2,7 @@
 //! (even when resume is quicker than the task that delivers the answer), and a query started
 //! while suspended does not hang.
 
+use std::net::UdpSocket;
 use std::time::Duration;
 
 use libudx::UdxRuntime;
@@ -68,4 +69,30 @@ async fn query_during_suspend_does_not_hang() {
         .await
         .expect("query after resume ends")
         .expect("query after resume works");
+}
+
+/// A query whose session is destroyed ends at once with `ChannelClosed` (not `Suspended`, not
+/// a hang): every way out of the active set must also drop its cut-off entry.
+#[tokio::test]
+async fn session_destroy_fails_its_query_with_channel_closed() {
+    let rt = UdxRuntime::new().expect("runtime");
+    // A silent peer: bound, never answers, kept open to the end of the test.
+    let hole = UdpSocket::bind((LOOPBACK, 0)).expect("silent peer");
+    let hole_port = hole.local_addr().expect("addr").port();
+    let (_task, b) = spawn(&rt, config(vec![format!("{LOOPBACK}:{hole_port}")]))
+        .await
+        .expect("spawn b");
+    let session = b.session();
+    let mut query = Box::pin(session.dht().find_node([5u8; 32]));
+    let early = timeout(Duration::from_millis(50), &mut query).await;
+    assert!(early.is_err(), "the silent peer cannot answer: {early:?}");
+    session.destroy();
+    let ended = timeout(Duration::from_millis(500), query)
+        .await
+        .expect("a destroyed session fails its query at once");
+    assert!(
+        matches!(ended, Err(DhtError::ChannelClosed)),
+        "got {ended:?}"
+    );
+    drop(hole);
 }
