@@ -2,7 +2,7 @@
 use super::diag::{Mode, parse};
 
 fn mode(z: bool, f1: bool) -> Mode {
-    Mode { z, f1 }
+    Mode { z, r: false, f1 }
 }
 
 #[test]
@@ -29,4 +29,32 @@ fn combined_tokens_and_unknown_ones() {
 fn last_f1_token_wins() {
     assert_eq!(parse("nof1,f1"), mode(false, true));
     assert_eq!(parse("f1,nof1"), mode(false, false));
+}
+
+#[test]
+fn r_token_is_recognised_alone_and_with_z() {
+    assert_eq!(
+        parse("r"),
+        Mode {
+            z: false,
+            r: true,
+            f1: true
+        }
+    );
+    assert_eq!(
+        parse("z,r"),
+        Mode {
+            z: true,
+            r: true,
+            f1: true
+        }
+    );
+    assert_eq!(
+        parse("r, nof1"),
+        Mode {
+            z: false,
+            r: true,
+            f1: false
+        }
+    );
 }

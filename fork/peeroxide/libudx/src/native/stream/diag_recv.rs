@@ -1,0 +1,242 @@
+//! The `ZR` probe (under `UDX_DIAG=r`): once a second a receiver snapshot per stream: window, unread bytes, out-of-order bytes,
+//! receive rate and "time to receive one window". Prints only; window, ACK and send decisions do not change.
+use super::now_us;
+use crate::native::stream::StreamInner;
+use std::time::{Duration, Instant};
+
+/// Receiver state at the moment of a `ZR` line.
+pub(in crate::native::stream) struct RecvView {
+    pub(in crate::native::stream) rid: u32,
+    /// `recv_rwnd_max`.
+    pub(in crate::native::stream) max: u32,
+    /// The window we advertise now.
+    pub(in crate::native::stream) adv: u32,
+    pub(in crate::native::stream) unread: usize,
+    /// Out-of-order bytes (`recv_buf_bytes`).
+    pub(in crate::native::stream) ooo: usize,
+    /// `ReadStats.delivered`, bytes since stream start.
+    pub(in crate::native::stream) delivered: u64,
+}
+
+/// A "window time" mark: bytes counter, time and advertised window when the mark was set.
+struct Mark {
+    total: u64,
+    at: Instant,
+    adv: u32,
+}
+
+/// Counters of the current second and of the whole stream.
+#[derive(Default)]
+pub(in crate::native::stream) struct Zr {
+    lid: u32,
+    start: Option<Instant>,
+    last: Option<Instant>,
+    first_ms: Option<u64>,
+    closed: bool,
+    /// First-time DATA bytes since stream start.
+    total: u64,
+    rx: u64,
+    rxp: u64,
+    adv_min: Option<u32>,
+    ooo_max: usize,
+    rd_base: u64,
+    mark: Option<Mark>,
+    rw_n: u64,
+    rw_last_us: u64,
+    rw_min_us: Option<u64>,
+}
+
+impl Zr {
+    pub(in crate::native::stream) fn lid(&self) -> u32 {
+        self.lid
+    }
+
+    pub(in crate::native::stream) fn set_lid(&mut self, lid: u32) {
+        self.lid = lid;
+    }
+
+    /// The window or the out-of-order bytes may have changed.
+    pub(in crate::native::stream) fn note_state(&mut self, adv: u32, ooo: usize) {
+        self.adv_min = Some(self.adv_min.map_or(adv, |m| m.min(adv)));
+        self.ooo_max = self.ooo_max.max(ooo);
+    }
+
+    /// `bytes` of DATA arrived for the first time (not a duplicate); `adv` and `ooo` are the state after it.
+    pub(in crate::native::stream) fn note_data(
+        &mut self,
+        bytes: usize,
+        adv: u32,
+        ooo: usize,
+        now: Instant,
+    ) {
+        self.note_state(adv, ooo);
+        self.first_ms
+            .get_or_insert_with(|| (now_us() / 1000) as u64);
+        let before = self.total;
+        self.total += bytes as u64;
+        self.rx += bytes as u64;
+        self.rxp += 1;
+        let mark = self.mark.get_or_insert(Mark {
+            total: before,
+            at: now,
+            adv,
+        });
+        if mark.adv > 0 && self.total - mark.total >= u64::from(mark.adv) {
+            let us = now.saturating_duration_since(mark.at).as_micros() as u64;
+            self.rw_n += 1;
+            self.rw_last_us = us;
+            self.rw_min_us = Some(self.rw_min_us.map_or(us, |m| m.min(us)));
+            self.mark = Some(Mark {
+                total: self.total,
+                at: now,
+                adv,
+            });
+        }
+    }
+
+    /// The line if a second has passed and there was DATA or unread bytes; the first call only starts the clock.
+    pub(in crate::native::stream) fn tick(&mut self, now: Instant, v: &RecvView) -> Option<String> {
+        let start = *self.start.get_or_insert(now);
+        let last = *self.last.get_or_insert(now);
+        if self.closed || now.duration_since(last) < Duration::from_secs(1) {
+            return None;
+        }
+        self.last = Some(now);
+        if self.rxp == 0 && v.unread == 0 {
+            self.reset_second(v);
+            return None;
+        }
+        Some(self.line(now.duration_since(start).as_millis() as u64, v))
+    }
+
+    /// The last line, at stream close: once, and only if the stream received anything.
+    pub(in crate::native::stream) fn last_line(
+        &mut self,
+        now: Instant,
+        v: &RecvView,
+    ) -> Option<String> {
+        if self.closed {
+            return None;
+        }
+        self.closed = true;
+        if self.first_ms.is_none() && v.unread == 0 {
+            return None;
+        }
+        let start = *self.start.get_or_insert(now);
+        Some(self.line(now.duration_since(start).as_millis() as u64, v))
+    }
+
+    fn reset_second(&mut self, v: &RecvView) {
+        self.adv_min = Some(v.adv);
+        self.ooo_max = v.ooo;
+        self.rx = 0;
+        self.rxp = 0;
+        self.rd_base = v.delivered;
+        self.rw_n = 0;
+        self.rw_last_us = 0;
+    }
+
+    /// The `ZR` line (`t` is ms since the first call; `rw_min_us=-1` means no window time measured yet); second counters are reset.
+    pub(in crate::native::stream) fn line(&mut self, t_ms: u64, v: &RecvView) -> String {
+        let adv_min = self.adv_min.map_or(v.adv, |m| m.min(v.adv));
+        let ooo_max = self.ooo_max.max(v.ooo);
+        let rd = v.delivered.saturating_sub(self.rd_base);
+        let line = format!(
+            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={}",
+            self.lid,
+            v.rid,
+            v.max,
+            v.adv,
+            v.unread,
+            v.ooo,
+            self.rx,
+            self.rxp,
+            self.rw_n,
+            self.rw_last_us,
+            self.rw_min_us.map_or(-1, |m| m as i64),
+            self.first_ms.unwrap_or(0),
+        );
+        self.reset_second(v);
+        line
+    }
+}
+
+/// Glue to the stream state. Every method does nothing without the `r` token (`on == false`) and prints nothing itself
+/// in the `_at` form, so tests can read the line.
+impl StreamInner {
+    fn recv_view(&self) -> RecvView {
+        RecvView {
+            rid: self.remote_id,
+            max: self.recv_rwnd_max,
+            adv: self.advertised_window(),
+            unread: self.unread,
+            ooo: self.recv_buf_bytes,
+            delivered: self.read_stats.delivered,
+        }
+    }
+
+    /// First-time DATA of `bytes` was accepted (state already updated).
+    pub(in crate::native::stream) fn zr_data_at(&mut self, on: bool, bytes: usize, now: Instant) {
+        if on && bytes > 0 {
+            let (adv, ooo) = (self.advertised_window(), self.recv_buf_bytes);
+            self.zr.note_data(bytes, adv, ooo, now);
+        }
+    }
+
+    /// The window changed (the reader released bytes).
+    pub(in crate::native::stream) fn zr_state_at(&mut self, on: bool) {
+        if on {
+            let (adv, ooo) = (self.advertised_window(), self.recv_buf_bytes);
+            self.zr.note_state(adv, ooo);
+        }
+    }
+
+    pub(in crate::native::stream) fn zr_tick_at(
+        &mut self,
+        on: bool,
+        now: Instant,
+    ) -> Option<String> {
+        if !on {
+            return None;
+        }
+        let v = self.recv_view();
+        self.zr.tick(now, &v)
+    }
+
+    pub(in crate::native::stream) fn zr_close_at(
+        &mut self,
+        on: bool,
+        now: Instant,
+    ) -> Option<String> {
+        if !on {
+            return None;
+        }
+        let v = self.recv_view();
+        self.zr.last_line(now, &v)
+    }
+
+    /// Entry points used by the receive, read, heartbeat and close paths.
+    pub(in crate::native::stream) fn zr_data(&mut self, bytes: usize) {
+        self.zr_data_at(super::mode().r, bytes, Instant::now());
+    }
+
+    pub(in crate::native::stream) fn zr_state(&mut self) {
+        self.zr_state_at(super::mode().r);
+    }
+
+    pub(in crate::native::stream) fn zr_tick(&mut self) {
+        if let Some(line) = self.zr_tick_at(super::mode().r, Instant::now()) {
+            eprintln!("{line}");
+        }
+    }
+
+    pub(in crate::native::stream) fn zr_close(&mut self) {
+        if let Some(line) = self.zr_close_at(super::mode().r, Instant::now()) {
+            eprintln!("{line}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "diag_recv_tests.rs"]
+mod tests;

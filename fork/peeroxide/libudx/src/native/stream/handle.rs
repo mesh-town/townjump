@@ -28,7 +28,8 @@ impl UdxStream {
         let (close_tx, close_rx) = oneshot::channel();
         let (incoming_tx, incoming_rx) = mpsc::unbounded_channel();
 
-        let inner = StreamInner::new(read_tx, Some(close_tx));
+        let mut inner = StreamInner::new(read_tx, Some(close_tx));
+        inner.zr.set_lid(local_id);
 
         Self {
             local_id,

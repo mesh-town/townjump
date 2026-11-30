@@ -156,7 +156,8 @@ pub(super) async fn process_incoming(
 
                 // D3: reply ACK and exit before window, ack, SACK and data (JS: udx.c:process_packet)
                 if header.has_flag(FLAG_HEARTBEAT) {
-                    let guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.zr_tick();
                     send_ack(&guard);
                     continue;
                 }

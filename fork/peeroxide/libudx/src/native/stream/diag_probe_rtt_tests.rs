@@ -15,6 +15,10 @@ fn view() -> View {
         rack_rtt_ms: 0,
         reo_wnd_ms: 0,
         min_rtt_ms: None,
+        lid: 0,
+        rid: 0,
+        srtt_us: 0,
+        rwnd: 0,
     }
 }
 
@@ -31,7 +35,7 @@ fn samples_track_last_max_and_dq_of_sampling_acks_only() {
     zp.rtt.note_sample(150);
     let line = zp.line(0, &view());
     assert!(
-        line.ends_with("rtt_n=2 rtt_last=150 rtt_max=220 rtt_dq_max_us=70 cum_n=3"),
+        line.contains("rtt_n=2 rtt_last=150 rtt_max=220 rtt_dq_max_us=70 cum_n=3"),
         "{line}"
     );
 }
@@ -44,7 +48,7 @@ fn window_resets_after_print() {
     let _ = zp.line(0, &view());
     let line = zp.line(1, &view());
     assert!(
-        line.ends_with("rtt_n=0 rtt_last=0 rtt_max=0 rtt_dq_max_us=0 cum_n=0"),
+        line.contains("rtt_n=0 rtt_last=0 rtt_max=0 rtt_dq_max_us=0 cum_n=0"),
         "{line}"
     );
 }

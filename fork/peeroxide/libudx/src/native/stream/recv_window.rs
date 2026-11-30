@@ -50,6 +50,8 @@ impl StreamInner {
     pub(crate) fn release_read(&mut self, n: usize) -> bool {
         let old = self.advertised_window();
         self.unread = self.unread.saturating_sub(n);
+        self.zr_state();
+        self.zr_tick();
         window_update_due(old, self.advertised_window(), self.recv_rwnd_max)
     }
 

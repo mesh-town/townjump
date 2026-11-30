@@ -16,6 +16,10 @@ fn view() -> View {
         rack_rtt_ms: 50,
         reo_wnd_ms: 12,
         min_rtt_ms: None,
+        lid: 0,
+        rid: 0,
+        srtt_us: 0,
+        rwnd: 0,
     }
 }
 

@@ -169,6 +169,10 @@ impl StreamInner {
             rack_rtt_ms: rack.rtt.as_millis() as u64,
             reo_wnd_ms: self.reo_wnd().as_millis() as u64,
             min_rtt_ms: rack.rtt_min_ms,
+            lid: self.zr.lid(),
+            rid: self.remote_id,
+            srtt_us: u64::from(self.srtt) * 1000,
+            rwnd: self.effective_send_rwnd(),
         }
     }
 

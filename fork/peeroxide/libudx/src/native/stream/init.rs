@@ -35,6 +35,7 @@ impl StreamInner {
             last_rx: None,
             rto_fires: 0,
             zp: diag::Zp::default(),
+            zr: diag::Zr::default(),
             send_rwnd: DEFAULT_RWND,
             write_high_watermark: WRITE_HIGH_WATERMARK,
             send_window_max: u32::MAX,

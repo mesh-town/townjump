@@ -58,6 +58,8 @@ pub(crate) struct StreamInner {
     pub(super) rto_fires: u32,
     /// Z diagnostics: loss-marking counters and the `ZP` line clock.
     pub(super) zp: diag::Zp,
+    /// Z diagnostics: the `ZR` receiver probe state (only under `UDX_DIAG=r`).
+    pub(super) zr: diag::Zr,
 
     // ── Flow control ──
     /// Remote's last advertised receive window.
@@ -124,6 +126,7 @@ impl StreamInner {
     /// disconnected, and drop `notify_tx` so future sends fail fast.
     /// Idempotent — safe to call more than once.
     pub(super) fn terminate(&mut self) {
+        self.zr_close();
         self.connected = false;
         self.notify_tx = None;
         self.mark_closed();
