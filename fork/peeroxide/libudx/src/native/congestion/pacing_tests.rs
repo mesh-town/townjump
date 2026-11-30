@@ -238,3 +238,18 @@ fn delay_longer_than_1ms_is_returned() {
     // balance -1300: 14 ms to positive
     assert_eq!(b.delay_for(t + MS), Duration::from_millis(14));
 }
+
+#[test]
+fn new_takes_env_mode_and_positive_balance_is_replaced() {
+    let t = Instant::now();
+    let mut b = TokenBucket::new();
+    // the constructor takes the mode from UDX_FIX (empty under cargo test: debt on)
+    assert_eq!(b.debt_mode, crate::native::stream::fix::pacer_debt());
+    b.set_debt_mode(true);
+    b.set_rate(1000);
+    assert!(b.try_consume(25_000, t)); // balance 0
+    b.refill(t + MS); // a zero balance is paid up: 0 + 1000
+    assert_eq!(b.balance(), 1000);
+    b.refill(t + 2 * MS); // a positive balance is replaced, not summed (same ceiling as C)
+    assert_eq!(b.balance(), 1000);
+}
