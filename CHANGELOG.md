@@ -3,12 +3,20 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.33
 
 - New option `--bind-iface <name|auto>` (macOS and Linux): every UDP socket is bound to one network interface, so traffic
   bypasses a VPN tunnel device. `auto` picks the interface of the default route, ignoring tunnel devices, and the process
   exits when that interface changes or disappears so a supervisor can restart it. Off by default; without the option
   nothing changes.
+- Pacing follows the reference BBR: the pacing rate starts from cwnd / smoothed RTT once the stream has an RTT sample,
+  does not drop before the pipe is full, and is restored when an app-limited stream restarts sending in ProbeBW.
+- Fix: loss recovery now ends at the next sequence number to send, as in the reference; before, it ended one packet
+  early and restored the congestion window while the last sent packet was still unacknowledged.
+- Fix: a server stops a running hole punch when the connection attempt is dropped, not only after a refusal.
+- Fix (DHT): a query started while the node is suspended fails at once with `Suspended` instead of waiting forever; a
+  query cut off by suspend always reports `Suspended`; dropping a pending `listen` returns the server to idle, so the
+  next `listen` is not refused as already listening.
 
 ## 0.1.27
 
