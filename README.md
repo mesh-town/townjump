@@ -103,6 +103,7 @@ townjump --help [filemanager] | --version
 | `--lookup <key>` | Print what the server advertises in the DHT, without connecting. |
 | `--log [level]` | Enable the debug log (levels 0 to 3). |
 | `--safe-mode` | File manager: hardened mode (townjump only). |
+| `--bind-iface <name\|auto>` | Use one network interface for all UDP, bypassing a VPN tunnel (townjump only; macOS, Linux). |
 | `--save-nodes <file>` | Keep the DHT routing table between runs (townjump only). |
 
 Run `townjump --help` for the full text. The help and all messages are byte-for-byte those of Holesail, so they say

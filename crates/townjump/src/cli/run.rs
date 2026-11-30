@@ -9,6 +9,7 @@ use townjump_jsval::JsValue;
 use townjump_logger::SharedOut;
 
 mod args;
+mod bind_iface;
 mod filemanager;
 mod interrupt;
 mod lookup;
@@ -76,10 +77,52 @@ pub(crate) fn fail(io: &CliIo, message: &str) -> i32 {
 /// The `holesail.mjs` dispatcher: the first branch that fires.
 async fn dispatch<F: DhtFactory>(args: &JsValue, io: CliIo, mut factory: F) -> i32 {
     let mode = Mode::of(args);
+    let watched = match pin_interface(args, &mode) {
+        Ok(watched) => watched,
+        Err(message) => return fail(&io, &message),
+    };
     let nodes = match saved_nodes(args, &mode, &mut factory) {
         Ok(nodes) => nodes,
         Err(message) => return fail(&io, &message),
     };
+    let stderr = io.stderr.clone();
+    let work = run_mode(mode, args, io, factory, nodes);
+    let Some(current) = watched else {
+        return work.await;
+    };
+    let gone = bind_iface::watch(
+        current,
+        bind_iface::WATCH_EVERY,
+        bind_iface::default_interface,
+    );
+    tokio::select! {
+        code = work => code,
+        message = gone => {
+            emit(&stderr, &format!("{message}\n"));
+            1
+        }
+    }
+}
+
+/// `--bind-iface` for the modes that own a DHT node: installs the socket hook; `Some(name)` — `auto` chose `name`, watch it.
+fn pin_interface(args: &JsValue, mode: &Mode) -> Result<Option<String>, String> {
+    let owns_dht = matches!(
+        mode,
+        Mode::Live | Mode::Connect | Mode::Filemanager | Mode::Lookup
+    );
+    match bind_iface::parse_choice(args)? {
+        Some(choice) if owns_dht => bind_iface::setup(&choice),
+        _ => Ok(None),
+    }
+}
+
+async fn run_mode<F: DhtFactory>(
+    mode: Mode,
+    args: &JsValue,
+    io: CliIo,
+    factory: F,
+    nodes: Option<NodesOpts>,
+) -> i32 {
     match mode {
         Mode::Help => print_help(&io, args),
         Mode::Version => print_text(&io, &version_text()),

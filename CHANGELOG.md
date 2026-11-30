@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- New option `--bind-iface <name|auto>` (macOS and Linux): every UDP socket is bound to one network interface, so traffic
+  bypasses a VPN tunnel device. `auto` picks the interface of the default route, ignoring tunnel devices, and the process
+  exits when that interface changes or disappears so a supervisor can restart it. Off by default; without the option
+  nothing changes.
+
 ## 0.1.27
 
 - Fix: when the receiver holds more than 50 out-of-order ranges, an acknowledgement now carries the 50 most recently

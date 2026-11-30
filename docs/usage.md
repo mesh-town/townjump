@@ -36,6 +36,7 @@ between runs.
 | `--log [level]` | Enable the debug log (levels 0 to 3). |
 | `--username`, `--password`, `--role` | File manager login; the role is `admin` or `user`. |
 | `--safe-mode` | File manager: hardened mode (townjump only; `--no-safe-mode` turns it off). |
+| `--bind-iface <name\|auto>` | Send every UDP packet through one network interface (townjump only; macOS and Linux). `auto` takes the interface of the default route and skips `utun*`, `tun*`, `ipsec*`, `wg*` and `ppp*` devices, so a full-tunnel VPN is bypassed; the process then exits with code 1 when that interface changes or disappears, so a supervisor restarts it. A name is used as given, without watching. |
 | `--save-nodes <file>` | Keep the DHT routing table in a file between runs (townjump only). |
 | `--save-nodes-ttl <hours>` | With `--save-nodes`: age after which the file is ignored (default 168). |
 | `--save-nodes-every <seconds>` | With `--save-nodes`: interval between writes (default 300). |
