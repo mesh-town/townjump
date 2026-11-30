@@ -13,6 +13,7 @@ fn unit_gain_rate(bw: f64, mss: u32) -> u32 {
 fn first_ack_paces_from_srtt_like_c() {
     let mss = 1180;
     let mut c = CongestionController::new(mss, 100);
+    c.pacing.set_debt_mode(false); // these tests state the C allowance
     let t0 = Instant::now();
     c.on_transmit_start(t0);
     let first = c.on_packet_sent(1, 0, t0);
@@ -36,6 +37,7 @@ fn first_ack_paces_from_srtt_like_c() {
 fn probe_bw_restart_paces_at_unit_gain() {
     let mss = 1180;
     let mut c = CongestionController::new(mss, 100);
+    c.pacing.set_debt_mode(false); // these tests state the C allowance
     c.bbr.test_probe_bw(1.0, 0.75);
     assert!(c.app_limited > 0);
     c.on_transmit_start(Instant::now());
@@ -47,6 +49,7 @@ fn probe_bw_restart_paces_at_unit_gain() {
 fn probe_bw_restart_sets_bucket_rate() {
     let mss = 1180;
     let mut c = CongestionController::new(mss, 100);
+    c.pacing.set_debt_mode(false); // these tests state the C allowance
     c.bbr.test_probe_bw(1.0, 0.75);
     c.pacing.set_rate(876); // the rate of the last ACK at gain 0.75
     let t0 = Instant::now();

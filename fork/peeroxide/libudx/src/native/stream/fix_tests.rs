@@ -36,3 +36,17 @@ fn unknown_token_is_ignored() {
     assert_eq!(parse("nope"), mode_of(true, true));
     assert_eq!(parse("nope, legacy"), mode_of(false, false));
 }
+
+#[test]
+fn pacer_debt_tokens() {
+    assert!(parse_pacer_debt(""));
+    assert!(parse_pacer_debt("pacerdebt"));
+    assert!(parse_pacer_debt("pace,rack,nope"));
+    assert!(!parse_pacer_debt("nodebt"));
+    assert!(!parse_pacer_debt("pace, nodebt"));
+    assert!(!parse_pacer_debt("legacy"));
+    assert!(!parse_pacer_debt("pacerdebt,nodebt"));
+    // the debt token does not touch `Mode`
+    assert_eq!(parse("pacerdebt"), parse(""));
+    assert_eq!(parse("nodebt"), parse(""));
+}

@@ -3,7 +3,11 @@
 //! `legacy` — emergency fallback to the previous behavior (timer-based pacer): `pace` and `ackstep` are off.
 //! Tokens `pace`, `ackstep` and `rack` are valid and change nothing (accepted so that existing scripts keep working).
 //! `ackstep` (send step inline after an ACK packet) works only together with `pace`.
-//! Unknown tokens are ignored.
+//! Pacer debt is ON by default: the pacer keeps a signed balance, so a send rate below one packet per millisecond holds.
+//! This is a deliberate departure from C libudx, whose pacer sends at least one packet per millisecond at any rate
+//! (see `docs/spec/deltas.md`). The token `nodebt` turns the debt off and restores the C floor; `legacy` turns it off too.
+//! The token `pacerdebt` is valid and changes nothing (accepted so that existing scripts keep working).
+//! The debt switch is kept out of `Mode` and read by `pacer_debt()`. Unknown tokens are ignored.
 use std::sync::OnceLock;
 
 /// What `UDX_FIX` enables.
@@ -35,6 +39,29 @@ pub(super) fn parse(value: &str) -> Mode {
 pub(super) fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| parse(&std::env::var("UDX_FIX").unwrap_or_default()))
+}
+
+/// Pacer debt for a `UDX_FIX` value: on, unless the token `nodebt` or `legacy` is present.
+pub(super) fn parse_pacer_debt(value: &str) -> bool {
+    !value
+        .split(',')
+        .map(str::trim)
+        .any(|t| t == "nodebt" || t == "legacy")
+}
+
+/// Pacer-with-debt switch from the environment; read once. Logs one line at the first read:
+/// `debug` for the default (debt on), `info` when it is turned off.
+pub(crate) fn pacer_debt() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = parse_pacer_debt(&std::env::var("UDX_FIX").unwrap_or_default());
+        if on {
+            tracing::debug!("UDX pacer debt on (default)");
+        } else {
+            tracing::info!("UDX_FIX nodebt: pacer debt off, C floor of one packet per ms");
+        }
+        on
+    })
 }
 
 #[cfg(test)]

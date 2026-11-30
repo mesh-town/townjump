@@ -56,7 +56,7 @@ mod f1_tests;
 mod firewall;
 #[cfg(test)]
 mod firewall_gate_tests;
-mod fix;
+pub(crate) mod fix;
 mod handle;
 mod incoming;
 mod init;

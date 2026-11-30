@@ -57,6 +57,7 @@ mod batch_stops {
     fn at_pacing_and_reports_the_delay() {
         // given: pacing 1 B/ms, initial allowance 25 000 B, the window does not interfere
         let mut inner = stream_inner();
+        inner.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
         inner.congestion.pacing.set_rate(1);
         inner.congestion.cwnd = 1000;
         queue_full(&mut inner, 100);
@@ -258,6 +259,7 @@ mod pace_refill {
     fn run(flag: bool) -> (usize, u32, u32) {
         let mut inner = stream_inner();
         let len = full_len(&inner) as u32;
+        inner.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
         inner.congestion.pacing.set_rate(3 * len);
         inner.congestion.pacing.reset(Instant::now());
         inner.congestion.cwnd = 1000;
@@ -298,6 +300,7 @@ mod pace_refill {
     fn closed_window_attempt_moves_last_refill_with_flag() {
         let mut inner = stream_inner();
         let len = full_len(&inner) as u32;
+        inner.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
         inner.congestion.pacing.set_rate(3 * len);
         inner.congestion.pacing.reset(Instant::now());
         inner.send_rwnd = 0;
@@ -307,6 +310,7 @@ mod pace_refill {
         assert_eq!(inner.congestion.pacing.available(), 10 * 3 * len);
         // without the flag the allowance stayed the same (25 000)
         let mut off = stream_inner();
+        off.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
         off.congestion.pacing.set_rate(3 * len);
         off.congestion.pacing.reset(Instant::now());
         off.send_rwnd = 0;
