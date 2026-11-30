@@ -22,7 +22,6 @@ townjump-jsval.workspace = true
 townjump-keys.workspace = true
 townjump-logger.workspace = true
 townjump-dht.workspace = true
-townjump-pipe.workspace = true
 townjump-server.workspace = true
 townjump-client.workspace = true
 townjump-dht-peeroxide.workspace = true
@@ -42,7 +41,6 @@ rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
 townjump-testkit.workspace = true
-serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [lints]

@@ -16,7 +16,3 @@ pub enum ClientError {
     #[error(transparent)]
     Js(#[from] JsError),
 }
-
-#[cfg(test)]
-#[path = "error_tests.rs"]
-mod tests;

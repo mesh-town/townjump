@@ -37,7 +37,7 @@ Uploads, deletions, renames and writing file contents are not supported. The `us
 
 ## Notes for porting
 
-- A byte-for-byte match of the directory page HTML is needed only if tests compare it; for parity, codes, headers and forms are enough. The port takes the template from livefiles 1.1.0 as the resource `page/*` and checks the round trip with the script `filemanager-extract-page.mjs --check`.
+- A byte-for-byte match of the directory page HTML is needed only if tests compare it; for parity, codes, headers and forms are enough. The port takes the template from livefiles 1.1.0 as the resource `page/*` (the reference recording that checks the round trip is not kept in the repository).
 - In this branch the filemanager and the holesail server get the same `--host`/`--port` (the default port 5409 is the same for both), so the DHT record points to the filemanager's HTTP server.
 - The JS reference was captured on Node 24.4.0 + livefiles 1.1.0 (holesail 2.4.4), ~190 requests per role (user and admin); the raw recording is not kept in the repository; the port matches it apart from a few allowed differences. The recording adds the following beyond the sections above.
 - Not verified by a live run: a request over HTTP/1.0 (including HTTP/1.0 + keep-alive), `Expect: 100-continue`, a request without `Host`, raw bytes >= 0x80 in the target, an empty file with a non-Latin-1 character in the name (the crash is inferred from the Node source). The port follows Node/llhttp behavior for these branches, not the recording.

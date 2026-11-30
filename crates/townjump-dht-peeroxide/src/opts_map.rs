@@ -1,14 +1,14 @@
 // JS: `connect` and `createServer` options reaching the fork: relay choice, relay addresses, holepunch filter, keep-alive.
 // See also: dht.rs (`connect`), server.rs (`create`); opts_tests.rs.
 use crate::nodes::{to_addrs, to_peers};
+use crate::relay_opts::fork_firewall;
 use peeroxide_dht::hyperdht::{
     ConnectOpts as ForkConnectOpts, HolepunchFilter as ForkFilter, KeyPair as ForkKeyPair,
     RelayAddress as ForkRelayAddress, RelayThrough as ForkRelayThrough,
 };
 use peeroxide_dht::messages::Ipv4Peer;
-use peeroxide_dht::server::{Firewall as ForkFirewall, ServerOpts as ForkOpts};
+use peeroxide_dht::server::ServerOpts as ForkOpts;
 use std::net::SocketAddrV4;
-use std::sync::Arc;
 use townjump_dht::{
     ConnectOpts, HolepunchFilter, HolepunchInfo, RelayAddress, RelayThrough, ServerOpts,
 };
@@ -66,9 +66,7 @@ pub(crate) fn fork_connect_opts(opts: ConnectOpts) -> ForkConnectOpts {
 /// reached with `relay_key_pair` (the node key, as JS `dht.defaultKeyPair`).
 pub(crate) fn fork_opts(opts: ServerOpts, relay_key_pair: ForkKeyPair) -> ForkOpts {
     let mut fork = ForkOpts::default();
-    fork.firewall = opts
-        .firewall
-        .map(|f| -> ForkFirewall { Arc::new(move |input| f(input.remote_public_key)) });
+    fork.firewall = opts.firewall.map(fork_firewall);
     fork.reusable_socket = opts.reusable_socket;
     fork.relay_through = opts.relay_through.map(fork_through);
     fork.relay_through_addresses = fork_addresses(opts.relay_addresses);

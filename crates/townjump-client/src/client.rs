@@ -23,7 +23,7 @@ pub struct HolesailClient<D: Dht> {
 
 impl<D: Dht> HolesailClient<D> {
     /// `new HolesailClient({ key })`: `key` is the `seed` from `Holesail._open`: private mode - z32 `sha256(K)`,
-    /// public mode - z32 of the server public key (the facade takes it from `townjump_keys::client_identity`).
+    /// public mode - z32 of the server public key (the facade derives the seed in `facade/plan.rs`).
     /// The key pair is built by `z32::decode` + `key_pair_from_seed`, the node by `factory.create(identity)` (client.md «The `HolesailClient` constructor»).
     pub async fn new<F: DhtFactory<Dht = D>>(
         factory: &F,

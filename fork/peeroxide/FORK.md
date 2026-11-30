@@ -43,6 +43,22 @@ Beyond F1-F13 the fork also has: `SecretStream` keepalive every 5 s, `seq` wrap-
 as `findAndConnect` does in JS; libudx pacing as a token bucket after the reference `udx.c`;
 large files split into directories with unchanged public paths.
 
+libudx also has these additions:
+- Diagnostics. `UDX_DIAG` is a comma-separated list: `z` writes probe lines (`ZX`, `ZE`, `ZS`, `ZC`, `ZP`) to stderr;
+  `f1` changes nothing; `nof1` turns the F1 recovery exit off. `UDX_FIX=legacy` goes back to the timer-based pacer
+  (`pace`, `ackstep` and `rack` are accepted and change nothing). `UdxStats` (`stream.stats()`) is a read-only snapshot of
+  the sender state: RTT, RTO, window, in-flight packets, pacing rate. When a stream adapter is dropped, it logs
+  `stream read stats` and `stream write stats` at debug level.
+- Send errors. `tx_err` counts datagrams and bytes that went out and that failed, and logs failures with a rate limit; the
+  reference prints every error other than EAGAIN.
+- Socket setup. `bind` tries the `SO_RCVBUF` sizes 1 MiB, 512 KiB, 256 KiB and 208 KiB in turn and reads the real size
+  back; it also sets "don't fragment" where the platform supports it (`dontfrag`).
+- Per-stream knobs (`send_knobs`): `set_write_high_watermark` and `set_send_window_max`. The reference has neither; the
+  defaults keep its behavior.
+- Bind hook. `set_bind_hook` installs a process-wide function that creates the UDP socket for `UdxSocket::bind`.
+- `link_mtu`. On Linux and Android a stream asks the kernel for the link MTU of the peer address (`IP_MTU`,
+  `IPV6_MTU`), as `udx__get_link_mtu` does; other systems return `None`, as the reference does.
+
 These changes are not sent upstream.
 
 ## Comparing with upstream

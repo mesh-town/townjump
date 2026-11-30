@@ -11,11 +11,7 @@ use townjump_dht::{
 use townjump_testkit::conformance::wait::{ACCEPT_WAIT, STREAM_WAIT, within};
 use townjump_testkit::key_pair;
 
-// One helper file is included in several test files: a separate copy in each would be pointless.
-#[allow(clippy::duplicate_mod)]
-#[path = "native_testnet_tests.rs"]
-pub(super) mod native;
-use native::{NativeTestnet, native_testnet, relay_only};
+use crate::native_testnet_tests::{NativeTestnet, POLL_TRIES, native_testnet, relay_only};
 
 const RELAY_TAG: u8 = 0xa1;
 const SERVER_TAG: u8 = 0xa2;
@@ -24,7 +20,6 @@ const NETWORK_SIZE: usize = 4;
 const PUNCH_DELAY: Duration = Duration::from_secs(2);
 const DIRECT_WAIT: Duration = Duration::from_secs(10);
 const POLL_STEP: Duration = Duration::from_millis(200);
-const POLL_TRIES: usize = 50;
 const PAYLOAD: usize = 2048;
 const ECHO_ROUNDS: usize = 3;
 

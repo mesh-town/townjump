@@ -3,7 +3,7 @@
 //! Files (`hyperdht/`): `types`, `keypair`, `connection`, `config` — errors, results, keys, options;
 //! `handle` (+ `lookup`, `announce`, `records`) — the `HyperDhtHandle` API; `connect*` — client connect:
 //! search, `connect_finish` (direct or holepunch), `connect_holepunch`, `connect_fast_open` (fast mode), `connect_relayed`; `server_run`,
-//! `server_passive` — the server actor; `node*` — `spawn` and the PEER_HANDSHAKE / PEER_HOLEPUNCH
+//! `server_passive` — the upstream server path (the live server is `crate::server`); `node*` — `spawn` and the PEER_HANDSHAKE / PEER_HOLEPUNCH
 //! handlers; `stream` — stream ids and `establish_stream*`. Suspend/resume — `hyperdht_suspend.rs`;
 //! tests — `hyperdht_*tests.rs`.
 #![deny(clippy::all)]

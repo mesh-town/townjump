@@ -27,8 +27,8 @@ use townjump_testkit::key_pair;
 /// Default network size of relay tests: a relay asks the table nodes and bootstrap, three answers are enough.
 pub(super) const DEFAULT_SIZE: usize = 4;
 const ANNOUNCE_TRIES: usize = 50;
-const POLL_TRIES: usize = 50;
-const POLL_STEP: Duration = Duration::from_millis(200);
+pub(super) const POLL_TRIES: usize = 50;
+pub(super) const POLL_STEP: Duration = Duration::from_millis(200);
 const PAYLOAD: usize = 4096;
 
 /// A live native network on 127.0.0.1 and a factory pointed at its first node; the nodes go down with the value.

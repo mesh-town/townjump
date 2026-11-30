@@ -1,6 +1,7 @@
 // Live tests of the relay node on the JS testnet: the `relay_through` option of either side reaches the relay.
 // On 127.0.0.1 the direct path wins and the relay pairs in the background (the fork test covers data through the relay).
 use super::*;
+use crate::native_testnet_tests::{assert_echo, poll_stats};
 use crate::server::PeeroxideServer;
 use peeroxide_dht::crypto::hash;
 use std::time::Duration;
@@ -8,7 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use townjump_dht::{
     ConnectOpts, Dht, DhtConnection, DhtFactory, DhtServer, Incoming, RelayThrough, ServerOpts,
 };
-use townjump_testkit::conformance::wait::{ACCEPT_WAIT, STREAM_WAIT, within};
+use townjump_testkit::conformance::wait::{ACCEPT_WAIT, within};
 use townjump_testkit::key_pair;
 
 // One helper file is included in several test files: a separate copy in each would be pointless.
@@ -18,7 +19,6 @@ pub(super) mod support;
 use support::{Testnet, start_testnet};
 
 const ANNOUNCE_TRIES: usize = 50;
-const POLL_TRIES: usize = 50;
 const POLL_STEP: Duration = Duration::from_millis(200);
 pub(super) const PAYLOAD: usize = 4096;
 
@@ -79,31 +79,6 @@ async fn client_connect(
         .expect("node");
     let conn = within(ACCEPT_WAIT, "connect", node.connect(pk, opts)).await;
     (node, conn.expect("connect"))
-}
-
-async fn assert_echo(mut conn: DhtConnection) {
-    let sent: Vec<u8> = (0..PAYLOAD).map(|i| (i % 251) as u8).collect();
-    conn.stream.write_all(&sent).await.expect("write");
-    let mut echoed = vec![0u8; PAYLOAD];
-    let read = within(STREAM_WAIT, "echo", conn.stream.read_exact(&mut echoed));
-    read.await.expect("read of the echo");
-    assert_eq!(sent, echoed, "echo differs from what was written");
-}
-
-/// Polls the relay counter until `done` holds or ~10 s pass; returns the last snapshot.
-pub(super) async fn poll_stats(
-    relay: &PeeroxideRelay,
-    done: impl Fn(&RelayStats) -> bool,
-) -> RelayStats {
-    let mut stats = relay.stats();
-    for _ in 0..POLL_TRIES {
-        stats = relay.stats();
-        if done(&stats) {
-            break;
-        }
-        tokio::time::sleep(POLL_STEP).await;
-    }
-    stats
 }
 
 // JS: hyperdht/test/relaying.js — `relayThrough` on the connecting side makes the client ask the relay.

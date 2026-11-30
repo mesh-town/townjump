@@ -1,8 +1,9 @@
 // Live test: a JS client (`js/peer.cjs dial` with `relayThrough`) connects to a Rust server through the Rust relay node.
 // On 127.0.0.1 the direct path may win; what counts is that the JS client reached the Rust relay and the data came back.
 use super::tests::support::start_testnet;
-use super::tests::{PAYLOAD, announced_relay, echo_first, listening, poll_stats};
+use super::tests::{PAYLOAD, announced_relay, echo_first, listening};
 use crate::js_peer_support_tests::JsPeer;
+use crate::native_testnet_tests::poll_stats;
 use std::time::Duration;
 use townjump_dht::ServerOpts;
 use townjump_testkit::key_pair;

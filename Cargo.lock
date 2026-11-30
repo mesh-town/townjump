@@ -788,7 +788,6 @@ dependencies = [
  "hex",
  "if-addrs",
  "rustix",
- "serde",
  "serde_json",
  "socket2",
  "thiserror",
@@ -800,7 +799,6 @@ dependencies = [
  "townjump-jsval",
  "townjump-keys",
  "townjump-logger",
- "townjump-pipe",
  "townjump-server",
  "townjump-testkit",
  "tracing-subscriber",
@@ -854,14 +852,12 @@ version = "0.1.33"
 dependencies = [
  "tokio",
  "townjump-jsval",
- "townjump-testkit",
 ]
 
 [[package]]
 name = "townjump-jsval"
 version = "0.1.33"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror",
  "townjump-testkit",
@@ -905,7 +901,6 @@ dependencies = [
  "portable-atomic",
  "tokio",
  "townjump-logger",
- "townjump-testkit",
 ]
 
 [[package]]

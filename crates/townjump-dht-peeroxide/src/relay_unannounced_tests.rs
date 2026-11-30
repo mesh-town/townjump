@@ -1,18 +1,16 @@
 // A relay that is not announced is known to the server only by address: `PeeroxideServer::set_relay_addresses`
 // replaces the list the server matches against the relay key a client names. Native network of the fork in this process.
 use crate::native_testnet_tests::{
-    DEFAULT_SIZE, NativeTestnet, assert_echo, echo_first, native_testnet, poll_stats, relay_only,
+    DEFAULT_SIZE, NativeTestnet, POLL_STEP, POLL_TRIES, assert_echo, echo_first, native_testnet,
+    poll_stats, relay_only,
 };
 use crate::{PeeroxideRelay, RelayOpts};
-use std::time::Duration;
 use townjump_dht::{ConnectOpts, DhtServer, RelayAddress, ServerOpts};
 use townjump_testkit::key_pair;
 
 const RELAY: u8 = 0xe1;
 const SERVER: u8 = 0xe2;
 const CLIENT: u8 = 0xe3;
-const POLL_STEP: Duration = Duration::from_millis(200);
-const POLL_TRIES: usize = 50;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg_attr(

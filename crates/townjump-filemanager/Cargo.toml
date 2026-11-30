@@ -14,8 +14,5 @@ description = "The `--filemanager` web file manager (port of livefiles 1.1.0)."
 tokio = { workspace = true, features = ["fs"] }
 townjump-jsval.workspace = true
 
-[dev-dependencies]
-townjump-testkit.workspace = true
-
 [lints]
 workspace = true

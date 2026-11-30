@@ -16,12 +16,12 @@ townjump-keys.workspace = true
 townjump-logger.workspace = true
 townjump-dht.workspace = true
 townjump-pipe.workspace = true
-tokio.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 townjump-testkit.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 hex.workspace = true
 
 [lints]
