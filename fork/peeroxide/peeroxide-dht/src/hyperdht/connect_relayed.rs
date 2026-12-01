@@ -15,7 +15,7 @@ use super::config::ConnectOpts;
 use super::connection::{ConnectResult, PeerConnection};
 use super::handle::HyperDhtHandle;
 use super::keypair::KeyPair;
-use super::limits::StreamLimits;
+use super::limits::NodeLimits;
 use super::relay::{
     AbortOnDrop, RelayLink, RelayPaired, RelayRole, Upgrade, addresses_for, pair_via_relay,
 };
@@ -44,7 +44,7 @@ pub(super) struct PunchCtx {
     /// Private candidates probed next to the punch rounds; empty off the shared-address path.
     pub lan: Vec<Ipv4Peer>,
     /// Limits for the stream that runs over the relay.
-    pub limits: StreamLimits,
+    pub limits: NodeLimits,
 }
 
 type PunchTask = AbortOnDrop<Result<ConnectResult, HyperDhtError>>;
@@ -80,9 +80,11 @@ impl HyperDhtHandle {
                         s
                     }
                 };
-                establish_on_stream(hp_result, stream, socket, self.limits).await?
+                establish_on_stream(hp_result, stream, socket, self.limits.clone()).await?
             }
-            None => establish_stream_limited(hp_result, runtime, shared, self.limits).await?,
+            None => {
+                establish_stream_limited(hp_result, runtime, shared, self.limits.clone()).await?
+            }
         };
         // Only the punch socket is held; the node's fallback socket is not (no hold, no route).
         if let Some(socket) = hp_result.udx_socket.as_ref().filter(|_| reusable)

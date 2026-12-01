@@ -94,6 +94,8 @@ fn fork_limits(limits: StreamLimits) -> peeroxide_dht::hyperdht::StreamLimits {
         recv_window_max: limits.recv_window_max,
         send_window_max: limits.send_window_max,
         write_high_watermark: limits.write_high_watermark,
+        recv_budget: limits.recv_budget,
+        recv_window_auto: limits.recv_window_auto,
     }
 }
 

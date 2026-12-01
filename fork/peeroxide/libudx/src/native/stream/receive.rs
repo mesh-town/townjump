@@ -104,7 +104,7 @@ impl StreamInner {
 
             // Drain consecutive buffered packets
             while let Some(recvd) = self.recv_buf.remove(&Seq(self.next_remote_seq)) {
-                self.recv_buf_bytes -= recvd.payload.len();
+                self.buf_sub(recvd.payload.len());
                 push_events(&mut events, recvd.payload, recvd.flags);
                 self.next_remote_seq = self.next_remote_seq.wrapping_add(1);
             }
@@ -119,6 +119,9 @@ impl StreamInner {
             {
                 fresh = payload.len();
                 self.recv_buf_bytes += payload.len();
+                if let Some(share) = self.budget.as_mut() {
+                    share.add(payload.len());
+                }
                 self.recv_stamp += 1;
                 let stamp = self.recv_stamp;
                 slot.insert(RecvdPacket {
@@ -129,7 +132,10 @@ impl StreamInner {
             }
         }
 
-        self.auto_data(fresh, Instant::now());
+        // No automatic window: no clock read and no window computation on the hot path.
+        if fresh > 0 && self.auto.is_some() {
+            self.auto_data(fresh, Instant::now());
+        }
         self.zr_data(fresh);
         self.remote_ended |= events.iter().any(|e| matches!(e, StreamEvent::End));
         events

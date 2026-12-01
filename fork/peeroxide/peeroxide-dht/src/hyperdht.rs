@@ -66,6 +66,7 @@ pub use connect_finish::should_direct_connect;
 pub use connection::{ConnectResult, PeerConnection};
 pub use handle::HyperDhtHandle;
 pub use keypair::KeyPair;
+pub(crate) use limits::NodeLimits;
 pub use limits::StreamLimits;
 pub use node::spawn;
 pub use relay::{HolepunchFilter, HolepunchInput, RelayAddress, RelayPath, RelayThrough};

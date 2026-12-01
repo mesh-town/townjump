@@ -235,7 +235,8 @@ impl HyperDhtHandle {
             }
             let shared = self.server_socket().await?;
             let conn =
-                establish_stream_limited(&direct, runtime, shared.clone(), self.limits).await?;
+                establish_stream_limited(&direct, runtime, shared.clone(), self.limits.clone())
+                    .await?;
             // The route on the node's own socket: nothing to hold, so no lease.
             if let Some(socket) = shared.filter(|_| reusable) {
                 self.reuse
@@ -255,7 +256,7 @@ impl HyperDhtHandle {
             server_address: hs_result.server_address.clone(),
             local_stream_id,
             lan,
-            limits: self.limits,
+            limits: self.limits.clone(),
         };
         let Some(role) = role else {
             let hp_result = self

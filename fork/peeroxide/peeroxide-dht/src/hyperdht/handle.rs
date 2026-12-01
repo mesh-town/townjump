@@ -13,7 +13,7 @@ use crate::router::{ForwardEntry, Router};
 use crate::rpc::DhtHandle;
 
 use super::Freeze;
-use super::limits::StreamLimits;
+use super::limits::NodeLimits;
 use super::relay_cache::RelayCache;
 use super::reuse::Reuse;
 use super::types::{HyperDhtError, ServerEvent};
@@ -42,7 +42,7 @@ pub struct HyperDhtHandle {
     /// Held sockets and routes shared by client and server.
     pub(crate) reuse: Reuse,
     /// Applied to every UDX stream the node turns into a connection.
-    pub(crate) limits: StreamLimits,
+    pub(crate) limits: NodeLimits,
 }
 
 impl HyperDhtHandle {

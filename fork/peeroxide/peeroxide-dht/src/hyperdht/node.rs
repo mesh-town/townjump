@@ -40,7 +40,7 @@ pub async fn spawn(
 > {
     let (dht_join, dht_handle) = crate::rpc::spawn(runtime, config.dht).await?;
     let persistent_config = config.persistent;
-    let limits = config.stream_limits;
+    let limits = super::limits::NodeLimits::new(config.stream_limits);
 
     let request_rx = dht_handle
         .subscribe_requests()

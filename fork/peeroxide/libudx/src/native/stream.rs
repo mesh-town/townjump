@@ -38,10 +38,13 @@ use super::header::{
 };
 use crate::error::{Result, UdxError};
 // The `super::socket::…`, `super::congestion::…`, `super::async_stream::…` paths in the files of that directory go through these names.
+use super::recv_budget::RecvBudget;
 use super::{async_stream, congestion, socket};
 
 mod abort;
 mod acks;
+#[cfg(test)]
+mod budget_tests;
 mod consts;
 mod control;
 #[cfg(test)]
@@ -81,6 +84,7 @@ mod receive;
 #[cfg(test)]
 mod recovery_tests;
 mod recv_auto;
+mod recv_share;
 mod recv_window;
 #[cfg(test)]
 mod relay_leak_tests;

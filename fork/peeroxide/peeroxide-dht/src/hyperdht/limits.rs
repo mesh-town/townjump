@@ -1,6 +1,8 @@
 //! Node-wide limits of the UDX stream window, applied to every stream of the node.
 
-use libudx::UdxAsyncStream;
+use std::sync::Arc;
+
+use libudx::{RecvBudget, UdxAsyncStream};
 
 /// Limits applied to every UDX stream the node creates for a connection: outgoing, incoming and relayed.
 /// `None` keeps the libudx default.
@@ -12,6 +14,11 @@ pub struct StreamLimits {
     pub send_window_max: Option<u32>,
     /// Write threshold in bytes (`UdxAsyncStream::set_write_high_watermark`).
     pub write_high_watermark: Option<usize>,
+    /// Receive memory of the whole node in bytes: the sum of the received and not yet read data of all its streams
+    /// stays near it (`libudx::RecvBudget`). `None` — no budget.
+    pub recv_budget: Option<u64>,
+    /// Receive window rule: starts at 64 KiB and grows with the reader (multiplier 4); off by default.
+    pub recv_window_auto: bool,
 }
 
 impl StreamLimits {
@@ -26,6 +33,39 @@ impl StreamLimits {
         if let Some(bytes) = self.write_high_watermark {
             stream.set_write_high_watermark(bytes);
         }
+    }
+}
+
+/// [`StreamLimits`] of a node with the node's one receive budget (`Arc`, so not `Copy`): every stream of the node
+/// gets the same counter.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct NodeLimits {
+    pub(crate) limits: StreamLimits,
+    budget: Option<Arc<RecvBudget>>,
+}
+
+impl NodeLimits {
+    /// Creates the budget of the node when `limits.recv_budget` is set.
+    pub(crate) fn new(limits: StreamLimits) -> Self {
+        let budget = limits.recv_budget.map(|b| Arc::new(RecvBudget::new(b)));
+        Self { limits, budget }
+    }
+
+    /// [`StreamLimits::apply`] plus the receive budget and the window rule.
+    pub(crate) fn apply(&self, stream: &UdxAsyncStream) {
+        self.limits.apply(stream);
+        if let Some(budget) = &self.budget {
+            stream.set_recv_budget(budget.clone());
+        }
+        if self.limits.recv_window_auto {
+            stream.set_recv_window_auto(true);
+        }
+    }
+
+    /// The node's budget, if any.
+    #[cfg(test)]
+    pub(crate) fn budget(&self) -> Option<&Arc<RecvBudget>> {
+        self.budget.as_ref()
     }
 }
 

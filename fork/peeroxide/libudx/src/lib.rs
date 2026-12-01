@@ -62,6 +62,7 @@ pub use error::{Result, UdxError};
 mod native;
 
 pub use native::async_stream::UdxAsyncStream;
+pub use native::recv_budget::RecvBudget;
 pub use native::runtime::{RuntimeHandle, UdxRuntime};
 pub use native::socket::{BindHook, Datagram, UdxSocket, set_bind_hook};
 pub use native::stream::UdxStream;

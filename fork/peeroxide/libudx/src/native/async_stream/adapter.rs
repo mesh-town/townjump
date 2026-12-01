@@ -52,6 +52,18 @@ impl UdxAsyncStream {
         }
     }
 
+    /// See [`crate::UdxStream::set_recv_budget`].
+    pub fn set_recv_budget(&self, budget: std::sync::Arc<crate::RecvBudget>) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.set_recv_budget(budget);
+    }
+
+    /// See [`crate::UdxStream::set_recv_window_auto`].
+    pub fn set_recv_window_auto(&self, on: bool) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.set_recv_window_auto(on);
+    }
+
     /// Stream identifier in the socket table, the same value as [`crate::UdxStream::local_id`].
     pub fn local_id(&self) -> u32 {
         self.local_id

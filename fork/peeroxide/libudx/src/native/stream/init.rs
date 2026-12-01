@@ -30,6 +30,7 @@ impl StreamInner {
             },
             recv_rwnd_cap: DEFAULT_RWND,
             auto,
+            budget: fix::env_budget().map(recv_share::RecvShare::new),
             unread: 0,
             recv_buf_bytes: 0,
             read_closed: false,

@@ -40,6 +40,8 @@ pub(crate) struct StreamInner {
     pub(super) recv_rwnd_cap: u32,
     /// Automatic window state; `None` without the token `UDX_FIX=rwa`.
     pub(super) auto: Option<recv_auto::Auto>,
+    /// The part of the node's receive budget this stream holds (`recv_share.rs`); `None` without a budget.
+    pub(super) budget: Option<recv_share::RecvShare>,
     /// Bytes of `Data` handed to the reader's channel and not yet taken by the reader.
     pub(super) unread: usize,
     /// Payload bytes in `recv_buf` (out-of-order).
@@ -152,6 +154,7 @@ impl StreamInner {
         self.send_queue = SendQueue::default();
         self.outgoing = SentMap::default();
         self.recv_buf.clear();
+        self.share_sub(self.recv_buf_bytes + self.unread);
         self.recv_buf_bytes = 0;
         self.unread = 0;
         for mut pw in self.pending_writes.drain(..) {

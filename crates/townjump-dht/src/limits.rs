@@ -11,6 +11,11 @@ pub struct StreamLimits {
     pub send_window_max: Option<u32>,
     /// Write queue size in bytes above which writes report back-pressure (libudx `set_write_high_watermark`).
     pub write_high_watermark: Option<usize>,
+    /// Receive memory of the whole node in bytes: the received and not yet read data of all its streams stays near
+    /// it. `None` — no budget. The caller computes it (for example from the RAM of the machine).
+    pub recv_budget: Option<u64>,
+    /// Receive window rule: the window starts at 64 KiB and grows with the reader; off by default.
+    pub recv_window_auto: bool,
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ use tokio::time::timeout;
 use super::actor::Internal;
 use super::punch::PunchState;
 use super::relay::RelayAttempt;
-use crate::hyperdht::{HyperDhtError, PeerConnection, Reuse, StreamLimits};
+use crate::hyperdht::{HyperDhtError, NodeLimits, PeerConnection, Reuse};
 use crate::hyperdht_messages::NoisePayload;
 use crate::messages::Ipv4Peer;
 use crate::noise_wrap::NoiseWrapResult;
@@ -41,7 +41,7 @@ pub(super) struct Pending {
     /// The relay pairing in progress, when the handshake named a relay.
     pub(super) relay: Option<RelayAttempt>,
     /// Limits for the UDX stream once it becomes a connection.
-    pub(super) limits: StreamLimits,
+    pub(super) limits: NodeLimits,
 }
 
 /// True while the puzzle task still holds its stop receiver.
@@ -152,7 +152,7 @@ pub(super) async fn finish(p: Pending, addr: SocketAddr, tx: mpsc::Sender<PeerCo
 pub(super) async fn session(
     stream: UdxStream,
     noise: &NoiseWrapResult,
-    limits: StreamLimits,
+    limits: NodeLimits,
 ) -> Option<SecretStream<UdxAsyncStream>> {
     let raw = stream.into_async_stream();
     limits.apply(&raw);

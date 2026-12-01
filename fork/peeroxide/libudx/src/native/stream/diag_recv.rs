@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 /// Receiver state at the moment of a `ZR` line.
 pub(in crate::native::stream) struct RecvView {
+    /// `used` of the node budget the stream holds; `None` without one (no `nb` field in the line).
+    pub(in crate::native::stream) nb: Option<u64>,
     pub(in crate::native::stream) rid: u32,
     /// `recv_rwnd_max`.
     pub(in crate::native::stream) max: u32,
@@ -158,7 +160,7 @@ impl Zr {
         let ooo_max = self.ooo_max.max(v.ooo);
         let rd = v.delivered.saturating_sub(self.rd_base);
         let line = format!(
-            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={}",
+            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={}{}",
             self.lid,
             v.rid,
             v.max,
@@ -177,6 +179,7 @@ impl Zr {
             v.grows.saturating_sub(self.grow_base),
             v.tkmax,
             v.shrto,
+            v.nb.map_or(String::new(), |n| format!(" nb={n}")),
         );
         self.reset_second(v);
         line
@@ -203,6 +206,7 @@ impl StreamInner {
             epochs: self.auto.as_ref().map_or(0, |a| a.epochs),
             grows: self.auto.as_ref().map_or(0, |a| a.grows),
             tkmax: self.auto.as_ref().map_or(0, |a| a.tk_max_sec),
+            nb: self.budget.as_ref().map(|s| s.budget().used()),
             shrto: self.auto.as_ref().and_then(|a| a.shrink_to).unwrap_or(0),
         }
     }

@@ -11,7 +11,7 @@ use crate::secret_stream::SecretStream;
 use super::connection::{ConnectResult, PeerConnection};
 #[cfg(doc)]
 use super::handle::HyperDhtHandle;
-use super::limits::StreamLimits;
+use super::limits::NodeLimits;
 use super::types::HyperDhtError;
 
 // ── Errors ────────────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ pub async fn establish_stream_with_socket(
     runtime: &UdxRuntime,
     shared_socket: Option<UdxSocket>,
 ) -> Result<PeerConnection, HyperDhtError> {
-    establish_stream_limited(result, runtime, shared_socket, StreamLimits::default()).await
+    establish_stream_limited(result, runtime, shared_socket, NodeLimits::default()).await
 }
 
 /// [`establish_stream_with_socket`] with the node's stream limits applied to the new stream.
@@ -69,7 +69,7 @@ pub(super) async fn establish_stream_limited(
     result: &ConnectResult,
     runtime: &UdxRuntime,
     shared_socket: Option<UdxSocket>,
-    limits: StreamLimits,
+    limits: NodeLimits,
 ) -> Result<PeerConnection, HyperDhtError> {
     udx_target(result)?; // rejected before the socket is created
     let socket = if let Some(s) = shared_socket {
@@ -110,7 +110,7 @@ pub(super) async fn establish_on_stream(
     result: &ConnectResult,
     stream: UdxStream,
     socket: UdxSocket,
-    limits: StreamLimits,
+    limits: NodeLimits,
 ) -> Result<PeerConnection, HyperDhtError> {
     let (remote_id, addr) = udx_target(result)?;
     tracing::debug!(

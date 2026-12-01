@@ -257,3 +257,18 @@ async fn assert_create_refused(bootstrap: &[&str]) {
         "create accepted a malformed bootstrap {bootstrap:?}"
     );
 }
+
+#[test]
+fn limits_default_no_budget_auto_off() {
+    let fork = fork_limits(StreamLimits::default());
+    assert_eq!(fork.recv_budget, None);
+    assert!(!fork.recv_window_auto);
+
+    let fork = fork_limits(StreamLimits {
+        recv_budget: Some(3 << 20),
+        recv_window_auto: true,
+        ..StreamLimits::default()
+    });
+    assert_eq!(fork.recv_budget, Some(3 << 20));
+    assert!(fork.recv_window_auto);
+}

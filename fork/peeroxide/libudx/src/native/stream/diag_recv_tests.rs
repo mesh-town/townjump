@@ -17,6 +17,7 @@ fn view(adv: u32) -> RecvView {
         grows: 0,
         tkmax: 0,
         shrto: 0,
+        nb: None,
     }
 }
 

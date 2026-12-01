@@ -298,7 +298,7 @@ async fn wire(
         punch: prep.punch.take(),
         keep,
         relay,
-        limits: st.dht.limits,
+        limits: st.dht.limits.clone(),
     };
     let via = reply_from_puncher(plan).then(|| pending.socket.clone());
     Ok(Built {

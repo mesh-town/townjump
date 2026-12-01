@@ -7,6 +7,37 @@ fn default_limits_are_all_none() {
     assert_eq!(StreamLimits::default().write_high_watermark, None);
 }
 
+#[test]
+fn limits_default_no_budget_auto_off() {
+    assert_eq!(StreamLimits::default().recv_budget, None);
+    assert!(!StreamLimits::default().recv_window_auto);
+    assert!(NodeLimits::new(StreamLimits::default()).budget().is_none());
+}
+
+#[tokio::test]
+async fn node_limits_share_one_budget_between_streams() {
+    let limits = NodeLimits::new(StreamLimits {
+        recv_budget: Some(1 << 20),
+        recv_window_auto: true,
+        ..StreamLimits::default()
+    });
+    let runtime = libudx::UdxRuntime::new().expect("runtime");
+    let a = runtime
+        .create_stream(1)
+        .await
+        .expect("stream")
+        .into_async_stream();
+    let b = runtime
+        .create_stream(2)
+        .await
+        .expect("stream")
+        .into_async_stream();
+    limits.apply(&a);
+    limits.apply(&b);
+    assert_eq!(limits.budget().expect("budget").limit(), 1 << 20);
+    assert_eq!(limits.budget().expect("budget").used(), 0);
+}
+
 #[tokio::test]
 async fn apply_sets_only_the_given_knobs() {
     let runtime = libudx::UdxRuntime::new().expect("runtime");

@@ -89,6 +89,28 @@ pub(crate) fn rwa_k() -> Option<u32> {
     })
 }
 
+/// Budget in bytes for a `UDX_RECV_BUDGET_KIB` value (KiB, above zero); otherwise `None`.
+pub(super) fn parse_budget_kib(value: &str) -> Option<u64> {
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|&k| k > 0)
+        .map(|k| k.saturating_mul(1024))
+}
+
+/// For the lab: one receive budget for all streams of the process from `UDX_RECV_BUDGET_KIB`, read once. A node
+/// that sets its own budget (`set_recv_budget`) replaces it on its streams.
+pub(super) fn env_budget() -> Option<std::sync::Arc<crate::RecvBudget>> {
+    static B: OnceLock<Option<std::sync::Arc<crate::RecvBudget>>> = OnceLock::new();
+    B.get_or_init(|| {
+        let bytes = parse_budget_kib(&std::env::var("UDX_RECV_BUDGET_KIB").unwrap_or_default())?;
+        tracing::info!("UDX_RECV_BUDGET_KIB: receive budget of the process, {bytes} bytes");
+        Some(std::sync::Arc::new(crate::RecvBudget::new(bytes)))
+    })
+    .clone()
+}
+
 #[cfg(test)]
 #[path = "fix_tests.rs"]
 mod tests;
