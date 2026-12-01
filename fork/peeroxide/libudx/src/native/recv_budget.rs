@@ -3,7 +3,8 @@
 //! The streams advertise a window from the remainder (`stream/recv_window.rs`); the counter is only advice,
 //! it never drops data by itself.
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use portable_atomic::AtomicU64;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Limit and live counter of the receive memory of a node. Share it with `Arc`.
 #[derive(Debug)]
