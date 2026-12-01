@@ -254,3 +254,16 @@ fn recv_view_reports_shrink_state() {
     let v = inner.recv_view();
     assert_eq!((v.tkmax, v.shrto), (0, 80_000));
 }
+
+#[test]
+fn zr_line_has_nh_next_to_nb() {
+    let mut zr = Zr::default();
+    let mut v = view(90_000);
+    v.nb = Some(5);
+    v.nh = 3;
+    let line = zr.line(1500, &v);
+    assert!(line.contains(" nb=5 nh=3"), "{line}");
+    v.nb = None;
+    let line = zr.line(2500, &v);
+    assert!(!line.contains("nb=") && !line.contains("nh="), "{line}");
+}

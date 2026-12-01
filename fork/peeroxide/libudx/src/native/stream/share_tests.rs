@@ -144,3 +144,37 @@ fn simultaneous_fill_stays_near_budget() {
     assert!(peak <= (limit + 8 * 64 * KIB) as u64, "peak {peak}");
     assert!(median <= (limit as u64) * 11 / 10, "median {median}");
 }
+
+#[test]
+fn empty_stream_leaves_holders_alone() {
+    let budget = node(1024 * KIB);
+    let a = holding(&budget, 100 * KIB);
+    let mut b = joined(&budget);
+    b.release_read(0);
+    b.release_read(10);
+    assert_eq!(budget.holders(), 1, "an empty stream reads");
+    drop(b);
+    assert_eq!(budget.holders(), 1, "an empty stream closes");
+    let mut c = holding(&budget, 10);
+    assert_eq!(budget.holders(), 2);
+    c.release_read(10);
+    drop(c);
+    assert_eq!(budget.holders(), 1, "a holder that read all and closed");
+    let other = node(1024 * KIB);
+    let mut d = joined(&budget);
+    d.set_recv_budget(other.clone());
+    assert_eq!(budget.holders(), 1, "an empty stream moves away");
+    assert_eq!(other.holders(), 0);
+    assert_eq!(a.advertised_window(), 924 * KIB as u32, "the whole rest");
+}
+
+#[test]
+fn update_step_from_floor_when_share_below_floor() {
+    // 8 holders; after the read the share is 30 KiB (under the 64 KiB floor), the rest is 240 KiB.
+    let (mut inner, _others) = eight(724 * KIB, 96 * KIB, 20 * KIB as u32);
+    assert!(
+        !inner.release_read(60 * KIB),
+        "20 -> 30 KiB is under the 16 KiB floor step"
+    );
+    assert_eq!(inner.advertised_window(), 30 * KIB as u32);
+}
