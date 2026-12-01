@@ -31,8 +31,12 @@ fn pressure_waits_quarter_window_of_new_bytes() {
     );
     // The count restarts after a growth.
     assert_eq!(
-        a.pressure_grow(32 * KIB, 0, 400 * KIB, 2 * W, 4 << 20),
+        a.pressure_grow(64 * KIB, 0, 400 * KIB, 2 * W, 4 << 20),
         None
+    );
+    assert_eq!(
+        a.pressure_grow(64 * KIB, 0, 400 * KIB, 2 * W, 4 << 20),
+        Some(4 * W)
     );
 }
 
@@ -110,4 +114,47 @@ fn pressure_counted_in_view() {
 fn rwp_token_parses() {
     assert!(crate::native::stream::fix::parse_rwp("rwa4,rwp"));
     assert!(!crate::native::stream::fix::parse_rwp("rwa4"));
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+#[test]
+fn pressure_count_restarts_after_epoch_growth() {
+    let t0 = Instant::now();
+    let mut a = pressed();
+    a.rtt = Some(ms(100));
+    a.epoch_start = Some(t0);
+    a.note_taken(1 << 20);
+    assert_eq!(a.pressure_grow(200 * KIB, 0, 0, W, 4 << 20), None);
+    assert_eq!(
+        a.on_data(t0 + ms(150), 200 * KIB, 0, W, W, 4 << 20),
+        Some(800 * 1024)
+    );
+    // Only 64 KiB came in since the epoch growth; 200 KiB are needed.
+    assert_eq!(
+        a.pressure_grow(64 * KIB, 0, 500 * KIB, 800 * 1024, 4 << 20),
+        None
+    );
+}
+
+#[test]
+fn pressure_growth_feeds_new_window_to_epoch() {
+    let t0 = Instant::now();
+    let mut inner = stream_inner();
+    inner.enable_auto(4);
+    inner.recv_rwnd_max = W;
+    inner.recv_buf_bytes = 160 * KIB;
+    let a = inner.auto.as_mut().unwrap();
+    a.pressure = true;
+    a.rtt = Some(ms(100));
+    a.epoch_start = Some(t0);
+    a.epoch_rx = 16 * KIB as u64;
+    a.note_taken(80 * KIB);
+    inner.auto_data(64 * KIB, t0 + ms(150));
+    // The epoch sees the new window: 4 * 80 KiB = 320 KiB <= 512 KiB, no epoch growth.
+    assert_eq!(inner.recv_rwnd_max, 2 * W);
+    let mark = inner.auto.as_ref().unwrap().mark.map(|m| m.target);
+    assert_eq!(mark, Some(480 * KIB as u64));
 }
