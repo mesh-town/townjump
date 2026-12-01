@@ -38,6 +38,8 @@ pub(crate) struct StreamInner {
     pub(super) recv_rwnd_max: u32,
     /// Ceiling of the window set by `set_recv_window_max` (default `DEFAULT_RWND`).
     pub(super) recv_rwnd_cap: u32,
+    /// The window that last went to the peer in a header (`None` before the first packet).
+    pub(super) last_sent_window: std::cell::Cell<Option<u32>>,
     /// Automatic window state; `None` without the token `UDX_FIX=rwa`.
     pub(super) auto: Option<recv_auto::Auto>,
     /// The part of the node's receive budget this stream holds (`recv_share.rs`); `None` without a budget.

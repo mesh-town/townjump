@@ -52,7 +52,7 @@ impl StreamInner {
                 self.remote_id,
                 seq,
                 self.next_remote_seq,
-                self.advertised_window(),
+                self.sent_window(),
                 payload,
             ),
         );

@@ -83,6 +83,13 @@ impl StreamInner {
         }
     }
 
+    /// The window for the header of an outgoing packet; remembers it as the one the peer now holds.
+    pub(super) fn sent_window(&self) -> u32 {
+        let w = self.advertised_window();
+        self.last_sent_window.set(Some(w));
+        w
+    }
+
     /// The window to put into the header of an outgoing packet.
     /// With a node budget the window is also at most the remainder of the budget, but never below what keeps the
     /// stream alive: the floor less what it already holds.
@@ -107,7 +114,7 @@ impl StreamInner {
     }
 
     /// The maximum the update step is counted from: the window cannot open wider than the budget.
-    fn update_step_max(&self) -> u32 {
+    fn update_step_max(&self, old: u32) -> u32 {
         let Some(s) = self.budget.as_ref() else {
             return self.recv_rwnd_max;
         };
@@ -115,8 +122,10 @@ impl StreamInner {
         let step_max = self
             .recv_rwnd_max
             .min(b.limit().min(u64::from(u32::MAX)) as u32);
-        // Other streams spent the budget: the window cannot open beyond the floor, so count the step from it.
-        if b.limit().saturating_sub(b.used()) < u64::from(MIN_RECV_WINDOW) {
+        // The peer holds less than the floor (the budget was spent when it got the window): the window cannot open
+        // far, so count the step from the floor, and wake the peer as soon as it can send again.
+        if old < MIN_RECV_WINDOW || b.limit().saturating_sub(b.used()) < u64::from(MIN_RECV_WINDOW)
+        {
             return step_max.min(MIN_RECV_WINDOW);
         }
         step_max
@@ -178,7 +187,11 @@ impl StreamInner {
 
     /// The reader took `n` bytes (or the channel is gone). `true` — the window grew enough to send an update.
     pub(crate) fn release_read(&mut self, n: usize) -> bool {
-        let old = self.advertised_window();
+        // The peer holds the window of the last packet: the budget may have changed since (another stream).
+        let old = self
+            .last_sent_window
+            .get()
+            .unwrap_or_else(|| self.advertised_window());
         let before = self.unread;
         self.unread = self.unread.saturating_sub(n);
         let released = before - self.unread;
@@ -192,7 +205,7 @@ impl StreamInner {
         }
         self.zr_state();
         self.zr_tick();
-        window_update_due(old, self.advertised_window(), self.update_step_max())
+        window_update_due(old, self.advertised_window(), self.update_step_max(old))
     }
 
     /// An out-of-order packet of `n` bytes fits the window (and the node budget, or the floor); an in-order one is
@@ -220,7 +233,7 @@ impl StreamInner {
         } else {
             self.recv_rwnd_cap
         };
-        window_update_due(old, self.advertised_window(), self.update_step_max())
+        window_update_due(old, self.advertised_window(), self.update_step_max(old))
     }
 
     /// A pure ACK with the current window; nothing without a runtime (the next ACK or the probe answer carries it).

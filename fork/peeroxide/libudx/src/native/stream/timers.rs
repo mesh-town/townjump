@@ -118,7 +118,7 @@ impl StreamInner {
                 self.remote_id,
                 self.next_send_seq(),
                 self.next_remote_seq,
-                self.advertised_window(),
+                self.sent_window(),
             ),
         );
     }

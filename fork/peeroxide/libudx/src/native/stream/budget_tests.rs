@@ -248,3 +248,17 @@ fn budget_clamp_is_not_pressure() {
     assert_eq!(inner.recv_rwnd_max, 256 * KIB as u32);
     assert_eq!(inner.auto.as_ref().expect("auto").pressure_grows, 0);
 }
+
+#[test]
+fn window_update_after_other_stream_released() {
+    // The window that went to the peer is 0; another stream frees budget before this reader reads.
+    let (mut inner, budget) = with_budget(1024 * KIB);
+    budget.add(960 * KIB);
+    inner.note_unread(64 * KIB);
+    assert_eq!(inner.sent_window(), 0);
+    budget.sub(200 * KIB);
+    assert!(
+        inner.release_read(32 * KIB),
+        "the peer still holds 0, the window is 232 KiB"
+    );
+}

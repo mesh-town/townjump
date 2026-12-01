@@ -40,7 +40,7 @@ impl StreamInner {
         let Some(mut packet) = self.resend_seq(seq, Instant::now()) else {
             return;
         };
-        stamp_window(&mut packet, self.advertised_window());
+        stamp_window(&mut packet, self.sent_window());
         self.congestion
             .pacing
             .try_consume(packet.len() as u32, Instant::now());
