@@ -19,11 +19,11 @@ fn auto_with_rtt(rtt_ms: u64) -> Auto {
 fn rtt_sample_needs_bytes_beyond_edge() {
     let t0 = Instant::now();
     let mut a = Auto::new(2);
-    a.on_data(t0, 1000, 60_000, 65_536, CAP);
+    a.on_data(t0, 1000, 0, 60_000, 65_536, CAP);
     // The mark is 1000 + 60000 + 8192 = 69192; exactly that many bytes is not beyond it.
-    a.on_data(t0 + ms(10), 68_192, 0, 65_536, CAP);
+    a.on_data(t0 + ms(10), 68_192, 0, 0, 65_536, CAP);
     assert_eq!(a.rtt, None);
-    a.on_data(t0 + ms(300), 1, 0, 65_536, CAP);
+    a.on_data(t0 + ms(300), 1, 0, 0, 65_536, CAP);
     assert_eq!(a.rtt, Some(ms(300)));
 }
 
@@ -31,11 +31,11 @@ fn rtt_sample_needs_bytes_beyond_edge() {
 fn rtt_estimate_is_lifetime_minimum() {
     let t0 = Instant::now();
     let mut a = Auto::new(2);
-    a.on_data(t0, 1, 0, 65_536, CAP);
+    a.on_data(t0, 1, 0, 0, 65_536, CAP);
     let mut at = t0;
     for (sample, want) in [(300, 300), (500, 300), (280, 280), (900, 280)] {
         at += ms(sample);
-        a.on_data(at, 100_000, 0, 65_536, CAP);
+        a.on_data(at, 100_000, 0, 0, 65_536, CAP);
         assert_eq!(a.rtt, Some(ms(want)));
     }
 }
@@ -83,7 +83,7 @@ fn long_epoch_is_discarded() {
     a.epoch_rx = 200 * KIB;
     a.epoch_taken = 200 * KIB;
     let now = t0 + ms(300);
-    assert_eq!(a.on_data(now, 1000, 0, 65_536, CAP), None);
+    assert_eq!(a.on_data(now, 1000, 0, 0, 65_536, CAP), None);
     assert_eq!((a.epoch_rx, a.epoch_taken), (0, 0));
     assert_eq!(a.epoch_start, Some(now));
     assert_eq!((a.epochs, a.grows), (1, 0));
@@ -97,11 +97,11 @@ fn epoch_closes_and_grows_after_one_rtt() {
     a.epoch_rx = 100 * KIB;
     a.epoch_taken = 100 * KIB;
     assert_eq!(
-        a.on_data(t0 + ms(50), 1000, 0, 65_536, CAP),
+        a.on_data(t0 + ms(50), 1000, 0, 0, 65_536, CAP),
         None,
         "epoch still open"
     );
-    let got = a.on_data(t0 + ms(150), 1000, 0, 65_536, CAP);
+    let got = a.on_data(t0 + ms(150), 1000, 0, 0, 65_536, CAP);
     assert_eq!(got, Some(131_072));
     assert_eq!((a.epochs, a.grows), (1, 1));
 }

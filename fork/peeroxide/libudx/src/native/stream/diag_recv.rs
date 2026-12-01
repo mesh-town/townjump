@@ -24,6 +24,10 @@ pub(in crate::native::stream) struct RecvView {
     pub(in crate::native::stream) epochs: u64,
     /// Growths since the stream start (the line prints the second's share).
     pub(in crate::native::stream) grows: u64,
+    /// Largest `taken` among epochs closed in the second.
+    pub(in crate::native::stream) tkmax: u64,
+    /// Shrink target, 0 — none.
+    pub(in crate::native::stream) shrto: u32,
 }
 
 /// A "window time" mark: bytes counter, time and advertised window when the mark was set.
@@ -154,7 +158,7 @@ impl Zr {
         let ooo_max = self.ooo_max.max(v.ooo);
         let rd = v.delivered.saturating_sub(self.rd_base);
         let line = format!(
-            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={}",
+            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={}",
             self.lid,
             v.rid,
             v.max,
@@ -171,6 +175,8 @@ impl Zr {
             v.rtt_us,
             v.epochs.saturating_sub(self.ep_base),
             v.grows.saturating_sub(self.grow_base),
+            v.tkmax,
+            v.shrto,
         );
         self.reset_second(v);
         line
@@ -196,6 +202,14 @@ impl StreamInner {
                 .map_or(-1, |r| r.as_micros() as i64),
             epochs: self.auto.as_ref().map_or(0, |a| a.epochs),
             grows: self.auto.as_ref().map_or(0, |a| a.grows),
+            tkmax: self.auto.as_ref().map_or(0, |a| a.tk_max_sec),
+            shrto: self.auto.as_ref().and_then(|a| a.shrink_to).unwrap_or(0),
+        }
+    }
+
+    fn reset_tkmax(&mut self) {
+        if let Some(a) = self.auto.as_mut() {
+            a.tk_max_sec = 0;
         }
     }
 
@@ -224,7 +238,11 @@ impl StreamInner {
             return None;
         }
         let v = self.recv_view();
-        self.zr.tick(now, &v)
+        let line = self.zr.tick(now, &v);
+        if line.is_some() {
+            self.reset_tkmax();
+        }
+        line
     }
 
     pub(in crate::native::stream) fn zr_close_at(
@@ -236,7 +254,11 @@ impl StreamInner {
             return None;
         }
         let v = self.recv_view();
-        self.zr.last_line(now, &v)
+        let line = self.zr.last_line(now, &v);
+        if line.is_some() {
+            self.reset_tkmax();
+        }
+        line
     }
 
     /// Entry points used by the receive, read, heartbeat and close paths.

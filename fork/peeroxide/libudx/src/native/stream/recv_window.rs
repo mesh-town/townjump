@@ -50,10 +50,11 @@ impl StreamInner {
         }
         let (max, cap) = (self.recv_rwnd_max, self.recv_rwnd_cap);
         let adv = self.advertised_window();
+        let unread = self.unread;
         if let Some(new) = self
             .auto
             .as_mut()
-            .and_then(|a| a.on_data(now, bytes, adv, max, cap))
+            .and_then(|a| a.on_data(now, bytes, unread, adv, max, cap))
         {
             self.recv_rwnd_max = new;
         }
@@ -75,8 +76,13 @@ impl StreamInner {
         let old = self.advertised_window();
         let before = self.unread;
         self.unread = self.unread.saturating_sub(n);
+        let released = before - self.unread;
         if let Some(auto) = self.auto.as_mut() {
-            auto.note_taken(before - self.unread);
+            auto.note_taken(released);
+            // Lower the maximum by half of what the reader took: the advertised edge still moves forward.
+            if let Some(to) = auto.shrink_to.filter(|&to| self.recv_rwnd_max > to) {
+                self.recv_rwnd_max = to.max(self.recv_rwnd_max - (released / 2) as u32);
+            }
         }
         self.zr_state();
         self.zr_tick();

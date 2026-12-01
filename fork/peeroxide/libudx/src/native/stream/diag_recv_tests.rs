@@ -15,6 +15,8 @@ fn view(adv: u32) -> RecvView {
         rtt_us: -1,
         epochs: 0,
         grows: 0,
+        tkmax: 0,
+        shrto: 0,
     }
 }
 
@@ -36,7 +38,7 @@ const KEYS: [&str; 16] = [
     "rw_min_us",
     "first_ms",
 ];
-const AUTO_KEYS: [&str; 4] = ["cap", "rtt_us", "ep", "grow"];
+const AUTO_KEYS: [&str; 6] = ["cap", "rtt_us", "ep", "grow", "tkmax", "shrto"];
 
 #[test]
 fn zr_line_has_all_fields() {
@@ -177,7 +179,7 @@ fn zr_line_has_auto_fields() {
     let line = zr.line(1500, &v);
     println!("{line}");
     assert!(
-        line.ends_with(" cap=4194304 rtt_us=280000 ep=5 grow=3"),
+        line.ends_with(" cap=4194304 rtt_us=280000 ep=5 grow=3 tkmax=0 shrto=0"),
         "{line}"
     );
     for key in AUTO_KEYS {
@@ -186,7 +188,7 @@ fn zr_line_has_auto_fields() {
     // The next line counts only the epochs and growths after this one.
     v.epochs = 7;
     let line = zr.line(2500, &v);
-    assert!(line.ends_with(" ep=2 grow=0"), "{line}");
+    assert!(line.ends_with(" ep=2 grow=0 tkmax=0 shrto=0"), "{line}");
 }
 
 #[test]
@@ -208,4 +210,17 @@ fn recv_view_reports_auto_state() {
     let plain = stream_inner().recv_view();
     assert_eq!((plain.rtt_us, plain.epochs, plain.grows), (-1, 0, 0));
     assert_eq!(plain.cap, crate::native::stream::DEFAULT_RWND);
+}
+
+#[test]
+fn zr_line_has_shrink_fields() {
+    let mut zr = Zr::default();
+    let mut v = view(90_000);
+    v.tkmax = 60_000;
+    v.shrto = 120_000;
+    let line = zr.line(1500, &v);
+    assert!(line.ends_with(" tkmax=60000 shrto=120000"), "{line}");
+    for key in ["tkmax", "shrto"] {
+        assert_eq!(line.matches(&format!(" {key}=")).count(), 1, "{line}");
+    }
 }
