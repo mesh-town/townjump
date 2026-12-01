@@ -77,6 +77,23 @@ pub(super) fn parse_rwa(value: &str) -> Option<u32> {
     })
 }
 
+/// `rwp` token of `UDX_FIX`: the automatic window also grows by pressure (needs `rwaN`).
+pub(super) fn parse_rwp(value: &str) -> bool {
+    value.split(',').map(str::trim).any(|t| t == "rwp")
+}
+
+/// Pressure growth switch from the environment; read once.
+pub(crate) fn rwp_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = parse_rwp(&std::env::var("UDX_FIX").unwrap_or_default());
+        if on {
+            tracing::info!("UDX_FIX rwp: receive window grows by pressure");
+        }
+        on
+    })
+}
+
 /// Automatic receive window multiplier from the environment; read once. Logs one line when on.
 pub(crate) fn rwa_k() -> Option<u32> {
     static K: OnceLock<Option<u32>> = OnceLock::new();

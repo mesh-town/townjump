@@ -51,6 +51,12 @@ pub(super) struct Auto {
     pub(super) shrink_to: Option<u32>,
     /// Largest `taken` among epochs closed since the last `ZR` line.
     pub(super) tk_max_sec: u64,
+    /// Token `rwp`: grow by pressure (see `pressure_grow`).
+    pub(super) pressure: bool,
+    /// First-time DATA bytes since the last growth of any kind.
+    since_growth: u64,
+    /// Growths by pressure over the stream's life.
+    pub(super) pressure_grows: u64,
 }
 
 /// The window a slow reader needs, or `None` to keep the current one. `taken` is the sum of the reader's takes over the
@@ -98,7 +104,40 @@ impl Auto {
             streak: Streak::default(),
             shrink_to: None,
             tk_max_sec: 0,
+            pressure: false,
+            since_growth: 0,
+            pressure_grows: 0,
         }
+    }
+
+    /// Pressure growth, run before the epoch check on every first-time DATA of `bytes`. `unread` is the in-order
+    /// unread count, `ooo` the out-of-order bytes. The window doubles (up to `cap`) when all three hold: more than
+    /// half of it is occupied, the reader keeps up (`unread < max / 4`), and at least `max / 4` new bytes came in
+    /// since the last growth. RTT and epoch do not matter.
+    pub(super) fn pressure_grow(
+        &mut self,
+        bytes: usize,
+        unread: usize,
+        ooo: usize,
+        max: u32,
+        cap: u32,
+    ) -> Option<u32> {
+        self.since_growth += bytes as u64;
+        if !self.pressure {
+            return None;
+        }
+        let (max, unread) = (u64::from(max), unread as u64);
+        let busy = unread + ooo as u64;
+        if busy <= max / 2 || unread >= max / 4 || self.since_growth < max / 4 {
+            return None;
+        }
+        let new = (max * 2).min(u64::from(cap)) as u32;
+        if u64::from(new) <= max {
+            return None;
+        }
+        self.since_growth = 0;
+        self.pressure_grows += 1;
+        Some(new)
     }
 
     /// The reader took `n` bytes.
@@ -134,6 +173,9 @@ impl Auto {
         self.close_epoch(now, start, unread, max, grown.is_some());
         self.epochs += 1;
         self.grows += u64::from(grown.is_some());
+        if grown.is_some() {
+            self.since_growth = 0;
+        }
         self.epoch_rx = 0;
         self.epoch_taken = 0;
         self.epoch_start = Some(now);
@@ -190,6 +232,9 @@ impl Auto {
     }
 }
 
+#[cfg(test)]
+#[path = "recv_pressure_tests.rs"]
+mod pressure_tests;
 #[cfg(test)]
 #[path = "recv_shrink_tests.rs"]
 mod shrink_tests;
