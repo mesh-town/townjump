@@ -100,6 +100,8 @@ mod send_queue;
 mod send_step;
 mod sent_map;
 mod seq;
+#[cfg(test)]
+mod share_tests;
 mod stats;
 #[cfg(test)]
 mod table_cleanup_tests;

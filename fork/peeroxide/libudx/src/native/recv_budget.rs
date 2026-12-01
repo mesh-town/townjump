@@ -3,13 +3,15 @@
 //! The streams advertise a window from the remainder (`stream/recv_window.rs`); the counter is only advice,
 //! it never drops data by itself.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// Limit and live counter of the receive memory of a node. Share it with `Arc`.
 #[derive(Debug)]
 pub struct RecvBudget {
     limit: u64,
     used: AtomicU64,
+    /// Streams that hold at least one byte now.
+    holders: AtomicUsize,
 }
 
 impl RecvBudget {
@@ -18,6 +20,7 @@ impl RecvBudget {
         Self {
             limit,
             used: AtomicU64::new(0),
+            holders: AtomicUsize::new(0),
         }
     }
 
@@ -29,6 +32,23 @@ impl RecvBudget {
     /// Bytes received and not yet read, summed over the streams that hold this budget.
     pub fn used(&self) -> u64 {
         self.used.load(Ordering::Relaxed)
+    }
+
+    /// Streams that hold bytes of this budget now (the remainder is shared between them).
+    pub fn holders(&self) -> usize {
+        self.holders.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn holder_add(&self) {
+        self.holders.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn holder_sub(&self) {
+        let _ = self
+            .holders
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |h| {
+                Some(h.saturating_sub(1))
+            });
     }
 
     pub(crate) fn add(&self, n: usize) {

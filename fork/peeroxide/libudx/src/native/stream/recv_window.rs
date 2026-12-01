@@ -99,10 +99,17 @@ impl StreamInner {
         let Some(share) = self.budget.as_ref() else {
             return own;
         };
-        let b = share.budget();
-        let rest = b.limit().saturating_sub(b.used()).min(u64::from(u32::MAX)) as u32;
         let floor = MIN_RECV_WINDOW.saturating_sub(queued);
-        own.min(rest.max(floor))
+        own.min(self.budget_share(share).max(floor))
+    }
+
+    /// This stream's part of the budget remainder: the remainder divided by the streams that hold bytes, and by one
+    /// more when this stream holds none (it counts itself).
+    fn budget_share(&self, share: &recv_share::RecvShare) -> u32 {
+        let b = share.budget();
+        let rest = b.limit().saturating_sub(b.used()).min(u64::from(u32::MAX));
+        let n = b.holders() as u64 + u64::from(share.held() == 0);
+        (rest / n.max(1)) as u32
     }
 
     /// `used` of the node's budget is at least 3/4 of its limit.
@@ -121,7 +128,7 @@ impl StreamInner {
         let b = s.budget();
         let step_max = self
             .recv_rwnd_max
-            .min(b.limit().min(u64::from(u32::MAX)) as u32);
+            .min(self.budget_share(s).max(MIN_RECV_WINDOW));
         // The peer holds less than the floor (the budget was spent when it got the window): the window cannot open
         // far, so count the step from the floor, and wake the peer as soon as it can send again.
         if old < MIN_RECV_WINDOW || b.limit().saturating_sub(b.used()) < u64::from(MIN_RECV_WINDOW)

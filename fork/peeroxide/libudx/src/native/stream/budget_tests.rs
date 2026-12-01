@@ -66,9 +66,10 @@ fn advertised_takes_node_remainder() {
     let (mut a, mut b) = (stream_inner(), stream_inner());
     a.set_recv_budget(budget.clone());
     b.set_recv_budget(budget.clone());
-    a.note_unread(900 * KIB);
+    a.note_unread(600 * KIB);
     assert_eq!(b.recv_rwnd_max, MAX);
-    assert_eq!(b.advertised_window(), 124 * KIB as u32);
+    // The empty stream counts itself next to the one holder: 424 KiB / 2.
+    assert_eq!(b.advertised_window(), 212 * KIB as u32);
 }
 
 #[test]

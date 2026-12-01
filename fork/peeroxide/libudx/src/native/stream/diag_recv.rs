@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 pub(in crate::native::stream) struct RecvView {
     /// `used` of the node budget the stream holds; `None` without one (no `nb` field in the line).
     pub(in crate::native::stream) nb: Option<u64>,
+    /// Streams of the node that hold bytes (`nh` in the line, next to `nb`).
+    pub(in crate::native::stream) nh: usize,
     pub(in crate::native::stream) rid: u32,
     /// `recv_rwnd_max`.
     pub(in crate::native::stream) max: u32,
@@ -184,7 +186,7 @@ impl Zr {
             v.tkmax,
             v.shrto,
             v.pressure_grows.saturating_sub(self.pg_base),
-            v.nb.map_or(String::new(), |n| format!(" nb={n}")),
+            v.nb.map_or(String::new(), |n| format!(" nb={n} nh={}", v.nh)),
         );
         self.reset_second(v);
         line
@@ -213,6 +215,7 @@ impl StreamInner {
             tkmax: self.auto.as_ref().map_or(0, |a| a.tk_max_sec),
             pressure_grows: self.auto.as_ref().map_or(0, |a| a.pressure_grows),
             nb: self.budget.as_ref().map(|s| s.budget().used()),
+            nh: self.budget.as_ref().map_or(0, |s| s.budget().holders()),
             shrto: self.auto.as_ref().and_then(|a| a.shrink_to).unwrap_or(0),
         }
     }

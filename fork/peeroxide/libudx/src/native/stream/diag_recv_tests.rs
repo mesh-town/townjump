@@ -19,6 +19,7 @@ fn view(adv: u32) -> RecvView {
         shrto: 0,
         pressure_grows: 0,
         nb: None,
+        nh: 0,
     }
 }
 
