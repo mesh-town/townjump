@@ -3,6 +3,15 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.35
+
+- Pacing: the pacer now keeps the BBR pacing rate exactly. It holds a signed token balance: a send may take the balance
+  one packet below zero, and the next refill pays the debt first. The previous pacer, as in the C library, let through at
+  least one packet per millisecond on every stream, so a lower BBR rate was not held. `UDX_FIX=nodebt` (or `legacy`)
+  turns the change off and restores the previous behavior. The wire format does not change.
+- Cleanup: unused dependencies removed from several crates, duplicated test helpers merged, stale comments fixed, and
+  the libudx additions documented.
+
 ## 0.1.33
 
 - New option `--bind-iface <name|auto>` (macOS and Linux): every UDP socket is bound to one network interface, so traffic
