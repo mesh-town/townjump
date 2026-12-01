@@ -80,6 +80,7 @@ mod read_stats;
 mod receive;
 #[cfg(test)]
 mod recovery_tests;
+mod recv_auto;
 mod recv_window;
 #[cfg(test)]
 mod relay_leak_tests;

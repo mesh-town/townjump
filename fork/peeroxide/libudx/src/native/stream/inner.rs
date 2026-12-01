@@ -34,8 +34,12 @@ pub(crate) struct StreamInner {
     pub(super) recv_stamp: u64,
     /// The peer's END was delivered to the reader (JS `UDX_STREAM_ENDED_REMOTE`).
     pub(super) remote_ended: bool,
-    /// Largest window we advertise (`set_recv_window_max`; default `DEFAULT_RWND`).
+    /// The window maximum in force now: `recv_rwnd_cap`, or less while the automatic window (`recv_auto.rs`) is growing.
     pub(super) recv_rwnd_max: u32,
+    /// Ceiling of the window set by `set_recv_window_max` (default `DEFAULT_RWND`).
+    pub(super) recv_rwnd_cap: u32,
+    /// Automatic window state; `None` without the token `UDX_FIX=rwa`.
+    pub(super) auto: Option<recv_auto::Auto>,
     /// Bytes of `Data` handed to the reader's channel and not yet taken by the reader.
     pub(super) unread: usize,
     /// Payload bytes in `recv_buf` (out-of-order).

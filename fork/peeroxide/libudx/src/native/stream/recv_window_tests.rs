@@ -88,3 +88,58 @@ fn stamp_window_skips_destroy() {
     stamp_window(&mut destroy, 7);
     assert_eq!(&destroy[8..12], &[0, 0, 0, 0]);
 }
+
+#[test]
+fn off_by_default_window_equals_cap() {
+    let mut inner = stream_inner();
+    inner.set_recv_window_max(300_000);
+    assert_eq!(inner.recv_rwnd_max, 300_000);
+    assert_eq!(inner.recv_window_max(), 300_000);
+    inner.receive_data(0, vec![0; 1000], FLAG_DATA);
+    inner.release_read(1000);
+    assert_eq!(inner.recv_rwnd_max, 300_000);
+}
+
+#[test]
+fn starts_at_min_window() {
+    let mut inner = stream_inner();
+    inner.enable_auto(2);
+    assert_eq!(inner.recv_window_max(), DEFAULT_RWND);
+    assert_eq!(inner.advertised_window(), 65_536);
+    inner.set_recv_window_max(4 * 1024 * 1024);
+    assert_eq!(inner.advertised_window(), 65_536);
+    inner.set_recv_window_max(64 * 1024);
+    assert_eq!(inner.advertised_window(), 65_536);
+}
+
+#[test]
+fn lower_cap_lowers_window() {
+    let mut inner = stream_inner();
+    inner.enable_auto(2);
+    inner.recv_rwnd_max = 1_000_000;
+    inner.set_recv_window_max(2_000_000);
+    assert_eq!(
+        inner.recv_rwnd_max, 1_000_000,
+        "a higher cap does not raise the window"
+    );
+    inner.set_recv_window_max(512_000);
+    assert_eq!(inner.recv_rwnd_max, 512_000);
+    assert_eq!(inner.recv_window_max(), 512_000);
+}
+
+#[test]
+fn ack_carries_grown_window() {
+    use std::time::{Duration, Instant};
+    let mut inner = stream_inner();
+    inner.enable_auto(2);
+    let rtt = Duration::from_millis(100);
+    inner.auto.as_mut().unwrap().rtt = Some(rtt);
+    // 200 KiB arrives and is read inside one epoch.
+    inner.receive_data(0, vec![0; 200 * 1024], FLAG_DATA);
+    inner.release_read(200 * 1024);
+    inner.auto.as_mut().unwrap().epoch_start = Some(Instant::now() - rtt * 3 / 2);
+    inner.receive_data(1, vec![0; 1000], FLAG_DATA);
+    // k * 200 KiB = 400 KiB, but one step is at most k * 64 KiB = 128 KiB; the ACK of this packet carries it.
+    assert_eq!(inner.recv_rwnd_max, 131_072);
+    assert_eq!(inner.advertised_window(), 131_072 - 1000);
+}

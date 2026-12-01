@@ -129,6 +129,7 @@ impl StreamInner {
             }
         }
 
+        self.auto_data(fresh, Instant::now());
         self.zr_data(fresh);
         self.remote_ended |= events.iter().any(|e| matches!(e, StreamEvent::End));
         events

@@ -141,7 +141,8 @@ async fn dropped_stream_with_unsent_data_keeps_entry_until_processor_exits_then_
     let mut set = pairs(&runtime, &sockets, &[(1, 2)]).await;
     let (mut a, _b) = set.remove(0);
     // a write without waiting for ACK: unsent data stays in the queue
-    a.write_all(&vec![7u8; 512 * 1024]).await.expect("write");
+    // 48 KiB: more than the initial send window, less than the 64 KiB receive window of `UDX_FIX=rwa`
+    a.write_all(&vec![7u8; 48 * 1024]).await.expect("write");
     assert_eq!(table_len(&sockets.a), 1);
     drop(a);
     // without await: the processor task is still alive, so the entry is held

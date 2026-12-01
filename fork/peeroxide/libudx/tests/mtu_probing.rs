@@ -93,6 +93,9 @@ async fn mtu_probing_increases_effective_mtu() {
 // T9: Probing doesn't interfere with SACK
 #[tokio::test]
 async fn mtu_probing_does_not_interfere_with_sack() {
+    if common::rwa_on() {
+        return; // `write` waits for the ACK of 100 KiB before the first read: needs more than the 64 KiB `UDX_FIX=rwa` starts with
+    }
     let _ = tracing_subscriber::fmt::try_init();
 
     with_timeout(Duration::from_secs(30), async {
@@ -119,6 +122,9 @@ async fn mtu_probing_does_not_interfere_with_sack() {
 // T10: Data integrity across MTU change boundary
 #[tokio::test]
 async fn mtu_data_integrity_across_mtu_change() {
+    if common::rwa_on() {
+        return; // `write` waits for the ACK of 100 KiB before the first read: needs more than the 64 KiB `UDX_FIX=rwa` starts with
+    }
     let _ = tracing_subscriber::fmt::try_init();
 
     with_timeout(Duration::from_secs(30), async {

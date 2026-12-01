@@ -64,6 +64,31 @@ pub(crate) fn pacer_debt() -> bool {
     })
 }
 
+/// Multiplier `k` of the automatic receive window for a `UDX_FIX` value: `rwa` = 2, `rwa2`..`rwa8`; otherwise `None`.
+pub(super) fn parse_rwa(value: &str) -> Option<u32> {
+    value.split(',').map(str::trim).find_map(|t| {
+        let n = t.strip_prefix("rwa")?;
+        if n.is_empty() {
+            return Some(2);
+        }
+        n.parse::<u32>()
+            .ok()
+            .filter(|k| (2..=8).contains(k) && n.len() == 1)
+    })
+}
+
+/// Automatic receive window multiplier from the environment; read once. Logs one line when on.
+pub(crate) fn rwa_k() -> Option<u32> {
+    static K: OnceLock<Option<u32>> = OnceLock::new();
+    *K.get_or_init(|| {
+        let k = parse_rwa(&std::env::var("UDX_FIX").unwrap_or_default());
+        if let Some(k) = k {
+            tracing::info!("UDX_FIX rwa: receive window auto, k={k}");
+        }
+        k
+    })
+}
+
 #[cfg(test)]
 #[path = "fix_tests.rs"]
 mod tests;

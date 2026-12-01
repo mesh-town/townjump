@@ -50,3 +50,17 @@ fn pacer_debt_tokens() {
     assert_eq!(parse("pacerdebt"), parse(""));
     assert_eq!(parse("nodebt"), parse(""));
 }
+
+#[test]
+fn fix_parses_rwa_tokens() {
+    assert_eq!(parse_rwa("rwa"), Some(2));
+    assert_eq!(parse_rwa("rwa2"), Some(2));
+    assert_eq!(parse_rwa("rwa4"), Some(4));
+    assert_eq!(parse_rwa("rwa8"), Some(8));
+    assert_eq!(parse_rwa("legacy, rwa3"), Some(3));
+    assert_eq!(parse_rwa(""), None);
+    assert_eq!(parse_rwa("rwa1"), None);
+    assert_eq!(parse_rwa("rwa9"), None);
+    assert_eq!(parse_rwa("rwa02"), None);
+    assert_eq!(parse_rwa("nodebt"), None);
+}

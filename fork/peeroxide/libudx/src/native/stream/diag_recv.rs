@@ -16,6 +16,14 @@ pub(in crate::native::stream) struct RecvView {
     pub(in crate::native::stream) ooo: usize,
     /// `ReadStats.delivered`, bytes since stream start.
     pub(in crate::native::stream) delivered: u64,
+    /// `recv_rwnd_cap`: the ceiling of the window.
+    pub(in crate::native::stream) cap: u32,
+    /// RTT estimate of the automatic window, us; `-1` — none (or the window is not automatic).
+    pub(in crate::native::stream) rtt_us: i64,
+    /// Epochs closed since the stream start (the line prints the second's share).
+    pub(in crate::native::stream) epochs: u64,
+    /// Growths since the stream start (the line prints the second's share).
+    pub(in crate::native::stream) grows: u64,
 }
 
 /// A "window time" mark: bytes counter, time and advertised window when the mark was set.
@@ -44,6 +52,8 @@ pub(in crate::native::stream) struct Zr {
     rw_n: u64,
     rw_last_us: u64,
     rw_min_us: Option<u64>,
+    ep_base: u64,
+    grow_base: u64,
 }
 
 impl Zr {
@@ -134,6 +144,8 @@ impl Zr {
         self.rd_base = v.delivered;
         self.rw_n = 0;
         self.rw_last_us = 0;
+        self.ep_base = v.epochs;
+        self.grow_base = v.grows;
     }
 
     /// The `ZR` line (`t` is ms since the first call; `rw_min_us=-1` means no window time measured yet); second counters are reset.
@@ -142,7 +154,7 @@ impl Zr {
         let ooo_max = self.ooo_max.max(v.ooo);
         let rd = v.delivered.saturating_sub(self.rd_base);
         let line = format!(
-            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={}",
+            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={}",
             self.lid,
             v.rid,
             v.max,
@@ -155,6 +167,10 @@ impl Zr {
             self.rw_last_us,
             self.rw_min_us.map_or(-1, |m| m as i64),
             self.first_ms.unwrap_or(0),
+            v.cap,
+            v.rtt_us,
+            v.epochs.saturating_sub(self.ep_base),
+            v.grows.saturating_sub(self.grow_base),
         );
         self.reset_second(v);
         line
@@ -172,6 +188,14 @@ impl StreamInner {
             unread: self.unread,
             ooo: self.recv_buf_bytes,
             delivered: self.read_stats.delivered,
+            cap: self.recv_rwnd_cap,
+            rtt_us: self
+                .auto
+                .as_ref()
+                .and_then(|a| a.rtt)
+                .map_or(-1, |r| r.as_micros() as i64),
+            epochs: self.auto.as_ref().map_or(0, |a| a.epochs),
+            grows: self.auto.as_ref().map_or(0, |a| a.grows),
         }
     }
 

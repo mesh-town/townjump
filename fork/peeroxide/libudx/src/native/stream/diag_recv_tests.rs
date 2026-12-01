@@ -11,6 +11,10 @@ fn view(adv: u32) -> RecvView {
         unread: 100,
         ooo: 20,
         delivered: 5000,
+        cap: 4_194_304,
+        rtt_us: -1,
+        epochs: 0,
+        grows: 0,
     }
 }
 
@@ -32,6 +36,7 @@ const KEYS: [&str; 16] = [
     "rw_min_us",
     "first_ms",
 ];
+const AUTO_KEYS: [&str; 4] = ["cap", "rtt_us", "ep", "grow"];
 
 #[test]
 fn zr_line_has_all_fields() {
@@ -46,7 +51,8 @@ fn zr_line_has_all_fields() {
         .skip(1)
         .map(|p| p.split_once('=').unwrap().0)
         .collect();
-    assert_eq!(keys, KEYS.to_vec(), "{line}");
+    let want: Vec<&str> = KEYS.iter().chain(&AUTO_KEYS).copied().collect();
+    assert_eq!(keys, want, "{line}");
     assert!(line.contains(" rx=1000 rxp=1 rd=5000 "), "{line}");
 }
 
@@ -159,4 +165,26 @@ fn zp_rwl_counts_only_peer_window_limit() {
         line.ends_with(" lid=0 rid=0 srtt_us=0 rwnd=1 rwl=2"),
         "{line}"
     );
+}
+
+#[test]
+fn zr_line_has_auto_fields() {
+    let mut zr = Zr::default();
+    let mut v = view(90_000);
+    v.rtt_us = 280_000;
+    v.epochs = 5;
+    v.grows = 3;
+    let line = zr.line(1500, &v);
+    println!("{line}");
+    assert!(
+        line.ends_with(" cap=4194304 rtt_us=280000 ep=5 grow=3"),
+        "{line}"
+    );
+    for key in AUTO_KEYS {
+        assert_eq!(line.matches(&format!(" {key}=")).count(), 1, "{line}");
+    }
+    // The next line counts only the epochs and growths after this one.
+    v.epochs = 7;
+    let line = zr.line(2500, &v);
+    assert!(line.ends_with(" ep=2 grow=0"), "{line}");
 }

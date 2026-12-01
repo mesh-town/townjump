@@ -5,7 +5,7 @@
 use super::*;
 
 /// Floor of the window maximum: `set_recv_window_max` never goes below it, so the window cannot be pinned shut.
-const MIN_RECV_WINDOW: u32 = 65_536;
+pub(super) const MIN_RECV_WINDOW: u32 = 65_536;
 
 /// The window is reopened by a pure ACK when it crosses a multiple of `max / WINDOW_UPDATE_DIVISOR`.
 pub(super) const WINDOW_UPDATE_DIVISOR: u32 = 4;
@@ -30,9 +30,33 @@ impl StreamInner {
         (self.unread + self.recv_buf_bytes) as u64
     }
 
-    /// The largest window this stream advertises.
+    /// The ceiling of the window this stream advertises (the value of `set_recv_window_max`).
     pub(crate) fn recv_window_max(&self) -> u32 {
-        self.recv_rwnd_max
+        self.recv_rwnd_cap
+    }
+
+    /// Switches the automatic window on with multiplier `k`: the window restarts at the floor.
+    #[cfg(test)]
+    pub(super) fn enable_auto(&mut self, k: u32) {
+        self.auto = Some(recv_auto::Auto::new(k));
+        self.recv_rwnd_max = MIN_RECV_WINDOW.min(self.recv_rwnd_cap);
+    }
+
+    /// First-time DATA of `bytes` was accepted (counters already updated): the automatic window may grow.
+    /// Runs before the ACK of this packet, so the new window goes out in it.
+    pub(super) fn auto_data(&mut self, bytes: usize, now: Instant) {
+        if bytes == 0 {
+            return;
+        }
+        let (max, cap) = (self.recv_rwnd_max, self.recv_rwnd_cap);
+        let adv = self.advertised_window();
+        if let Some(new) = self
+            .auto
+            .as_mut()
+            .and_then(|a| a.on_data(now, bytes, adv, max, cap))
+        {
+            self.recv_rwnd_max = new;
+        }
     }
 
     /// The window to put into the header of an outgoing packet.
@@ -49,7 +73,11 @@ impl StreamInner {
     /// The reader took `n` bytes (or the channel is gone). `true` — the window grew enough to send an update.
     pub(crate) fn release_read(&mut self, n: usize) -> bool {
         let old = self.advertised_window();
+        let before = self.unread;
         self.unread = self.unread.saturating_sub(n);
+        if let Some(auto) = self.auto.as_mut() {
+            auto.note_taken(before - self.unread);
+        }
         self.zr_state();
         self.zr_tick();
         window_update_due(old, self.advertised_window(), self.recv_rwnd_max)
@@ -63,7 +91,12 @@ impl StreamInner {
     /// New maximum (not below `MIN_RECV_WINDOW`). `true` — the window grew enough to send an update.
     pub(crate) fn set_recv_window_max(&mut self, bytes: u32) -> bool {
         let old = self.advertised_window();
-        self.recv_rwnd_max = bytes.max(MIN_RECV_WINDOW);
+        self.recv_rwnd_cap = bytes.max(MIN_RECV_WINDOW);
+        self.recv_rwnd_max = if self.auto.is_some() {
+            self.recv_rwnd_max.min(self.recv_rwnd_cap)
+        } else {
+            self.recv_rwnd_cap
+        };
         window_update_due(old, self.advertised_window(), self.recv_rwnd_max)
     }
 

@@ -95,6 +95,12 @@ pub fn verify_payload(sent: &[u8], received: &[u8]) {
     );
 }
 
+/// `UDX_FIX=rwa` is on. The window then starts at 64 KiB and grows only while the reader takes data,
+/// so a test whose peer reads late and expects a large window cannot hold; it skips itself.
+pub fn rwa_on() -> bool {
+    std::env::var("UDX_FIX").is_ok_and(|v| v.split(',').any(|t| t.trim().starts_with("rwa")))
+}
+
 pub async fn with_timeout<F: std::future::Future>(duration: Duration, fut: F) -> F::Output {
     tokio::time::timeout(duration, fut)
         .await
