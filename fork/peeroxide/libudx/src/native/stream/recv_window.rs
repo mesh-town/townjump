@@ -94,12 +94,18 @@ impl StreamInner {
 
     /// The maximum the update step is counted from: the window cannot open wider than the budget.
     fn update_step_max(&self) -> u32 {
-        match self.budget.as_ref() {
-            Some(s) => self
-                .recv_rwnd_max
-                .min(s.budget().limit().min(u64::from(u32::MAX)) as u32),
-            None => self.recv_rwnd_max,
+        let Some(s) = self.budget.as_ref() else {
+            return self.recv_rwnd_max;
+        };
+        let b = s.budget();
+        let step_max = self
+            .recv_rwnd_max
+            .min(b.limit().min(u64::from(u32::MAX)) as u32);
+        // Other streams spent the budget: the window cannot open beyond the floor, so count the step from it.
+        if b.limit().saturating_sub(b.used()) < u64::from(MIN_RECV_WINDOW) {
+            return step_max.min(MIN_RECV_WINDOW);
         }
+        step_max
     }
 
     /// Takes (and gives back) bytes of the node budget along with `unread`.

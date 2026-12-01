@@ -15,7 +15,7 @@ fn limits_default_no_budget_auto_off() {
 }
 
 #[tokio::test]
-async fn node_limits_share_one_budget_between_streams() {
+async fn node_limits_apply_joins_streams_to_one_budget() {
     let limits = NodeLimits::new(StreamLimits {
         recv_budget: Some(1 << 20),
         recv_window_auto: true,
@@ -34,8 +34,15 @@ async fn node_limits_share_one_budget_between_streams() {
         .into_async_stream();
     limits.apply(&a);
     limits.apply(&b);
-    assert_eq!(limits.budget().expect("budget").limit(), 1 << 20);
-    assert_eq!(limits.budget().expect("budget").used(), 0);
+    let budget = limits.budget().expect("budget");
+    assert_eq!((budget.limit(), budget.used()), (1 << 20, 0));
+    // The node and the two streams hold the one counter.
+    assert_eq!(std::sync::Arc::strong_count(budget), 3);
+    let copy = limits.clone();
+    assert!(std::sync::Arc::ptr_eq(
+        copy.budget().expect("budget"),
+        budget
+    ));
 }
 
 #[tokio::test]

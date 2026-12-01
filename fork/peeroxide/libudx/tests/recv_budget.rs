@@ -74,3 +74,38 @@ async fn two_streams_hold_the_budget_and_deliver_everything() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_reader_returns_budget() {
+    with_timeout(Duration::from_secs(60), async {
+        // given: a reader that does not read holds bytes of the budget while the sender writes
+        let runtime = create_runtime();
+        let budget = Arc::new(RecvBudget::new(BUDGET));
+        let (a, b, _sa, _sb) = create_connected_pair(&runtime).await;
+        let (mut writer, reader) = (a.into_async_stream(), b.into_async_stream());
+        reader.set_recv_budget(budget.clone());
+        let sender = tokio::spawn(async move {
+            let _ = writer.write_all(&random_payload(1 << 20)).await;
+            writer
+        });
+        for _ in 0..50 {
+            if budget.used() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(budget.used() > 0, "the reader holds data");
+        // when: the reader goes away
+        drop(reader);
+        // then: the budget comes back
+        for _ in 0..50 {
+            if budget.used() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(budget.used(), 0);
+        sender.abort();
+    })
+    .await;
+}

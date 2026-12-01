@@ -99,9 +99,8 @@ fn ooo_over_budget_dropped_in_order_taken() {
     assert_eq!(budget.used(), used + 1000);
 }
 
-/// One epoch of a stream with the rule on, ending now: the rate asks for growth from the 64 KiB start.
-fn epoch(inner: &mut StreamInner) -> u32 {
-    inner.enable_auto(4);
+/// One epoch of a stream whose rule is already on, ending now: the rate asks for growth from the 64 KiB start.
+fn run_epoch(inner: &mut StreamInner) -> u32 {
     let now = Instant::now();
     let a = inner.auto.as_mut().expect("auto");
     a.rtt = Some(Duration::from_millis(330));
@@ -110,6 +109,11 @@ fn epoch(inner: &mut StreamInner) -> u32 {
     a.epoch_taken = 500_000;
     inner.auto_data(1000, now);
     inner.recv_rwnd_max
+}
+
+fn epoch(inner: &mut StreamInner) -> u32 {
+    inner.enable_auto(4);
+    run_epoch(inner)
 }
 
 #[test]
@@ -148,12 +152,65 @@ fn two_nodes_two_counters() {
 }
 
 #[test]
-fn auto_by_field_equals_token() {
+fn auto_field_grows_like_rwa4() {
+    if fix::rwa_k().is_some() {
+        return; // under a token the field cannot be told from it
+    }
     let mut field = stream_inner();
     field.set_recv_window_auto(true);
     assert_eq!(field.recv_rwnd_max, MIN_RECV_WINDOW);
-    let mut token = stream_inner();
-    assert_eq!(epoch(&mut token), epoch(&mut field));
+    let by_field = run_epoch(&mut field);
+    assert_eq!(by_field, epoch(&mut stream_inner()));
+    assert_eq!(by_field, 262_144);
+    let mut two = stream_inner();
+    two.enable_auto(2);
+    assert_ne!(by_field, run_epoch(&mut two));
     field.set_recv_window_auto(false);
-    assert!(field.auto.is_none() == fix::rwa_k().is_none());
+    assert!(field.auto.is_none());
+    assert_eq!(field.recv_rwnd_max, MAX);
+}
+
+#[test]
+fn advertised_own_window_below_remainder() {
+    let (mut inner, _budget) = with_budget(1024 * KIB);
+    inner.enable_auto(4);
+    inner.note_unread(16 * KIB);
+    assert_eq!(
+        inner.advertised_window(),
+        (MIN_RECV_WINDOW as usize - 16 * KIB) as u32
+    );
+}
+
+#[test]
+fn ooo_under_floor_taken_when_budget_spent() {
+    let (mut inner, budget) = with_budget(256 * KIB);
+    budget.add(300 * KIB);
+    let used = budget.used();
+    data(&mut inner, 5, 1000);
+    assert_eq!(inner.recv_buf_bytes, 1000);
+    assert_eq!(budget.used(), used + 1000);
+}
+
+#[test]
+fn budget_joined_after_data_counts_held() {
+    let mut inner = stream_inner();
+    data(&mut inner, 0, 1000);
+    data(&mut inner, 3, 500);
+    let b1 = Arc::new(RecvBudget::new(1 << 20));
+    let b2 = Arc::new(RecvBudget::new(1 << 20));
+    inner.set_recv_budget(b1.clone());
+    assert_eq!(b1.used(), 1500);
+    inner.set_recv_budget(b2.clone());
+    assert_eq!((b1.used(), b2.used()), (0, 1500));
+    drop(inner);
+    assert_eq!(b2.used(), 0);
+}
+
+#[test]
+fn window_update_on_floor() {
+    let (mut inner, budget) = with_budget(1024 * KIB);
+    budget.add(1024 * KIB);
+    inner.note_unread(MIN_RECV_WINDOW as usize);
+    assert_eq!(inner.advertised_window(), 0);
+    assert!(inner.release_read(32 * KIB), "the floor step is crossed");
 }
