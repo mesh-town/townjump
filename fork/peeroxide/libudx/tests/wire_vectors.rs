@@ -58,7 +58,10 @@ mod heartbeat_reply {
 
                 let reply = when_sent(&link.peer, HEARTBEAT_PLAIN).await;
 
-                assert_eq!(reply, HEARTBEAT_REPLY);
+                assert_eq!(
+                    reply,
+                    common::with_window(HEARTBEAT_REPLY, common::fresh_window())
+                );
             })
             .await;
         }
@@ -74,7 +77,10 @@ mod heartbeat_reply {
 
                 let reply = when_sent(&link.peer, HEARTBEAT_GARBAGE).await;
 
-                assert_eq!(reply, HEARTBEAT_REPLY);
+                assert_eq!(
+                    reply,
+                    common::with_window(HEARTBEAT_REPLY, common::fresh_window())
+                );
             })
             .await;
         }
@@ -120,7 +126,7 @@ mod ack_per_data {
 
                 // the JS window is a constant 4 MiB (udx-native never counts unread bytes); ours is the maximum less
                 // the unique one-byte packets held so far (read or not yet read, in order or buffered)
-                let window = 0x40_0000u32 - ACK_PER_DATA_QUEUED[step];
+                let window = common::fresh_window() - ACK_PER_DATA_QUEUED[step];
                 let expected = format!(
                     "{}{}{}",
                     &expected[..16],

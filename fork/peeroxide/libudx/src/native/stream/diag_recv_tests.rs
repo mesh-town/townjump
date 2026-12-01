@@ -188,3 +188,24 @@ fn zr_line_has_auto_fields() {
     let line = zr.line(2500, &v);
     assert!(line.ends_with(" ep=2 grow=0"), "{line}");
 }
+
+#[test]
+fn recv_view_reports_auto_state() {
+    // given: an automatic window with a 1 MB cap, a 280 ms estimate, 5 epochs, 3 growths, and a 128 KiB window
+    let mut inner = stream_inner();
+    inner.set_recv_window_max(1_000_000);
+    inner.enable_auto(2);
+    inner.recv_rwnd_max = 131_072;
+    let auto = inner.auto.as_mut().expect("auto is on");
+    auto.rtt = Some(Duration::from_millis(280));
+    auto.epochs = 5;
+    auto.grows = 3;
+    // when / then: the view carries the cap apart from the window, and the auto counters
+    let v = inner.recv_view();
+    assert_eq!((v.cap, v.max), (1_000_000, 131_072));
+    assert_eq!((v.rtt_us, v.epochs, v.grows), (280_000, 5, 3));
+    // and: a stream without the automatic window reports no estimate and no epochs
+    let plain = stream_inner().recv_view();
+    assert_eq!((plain.rtt_us, plain.epochs, plain.grows), (-1, 0, 0));
+    assert_eq!(plain.cap, crate::native::stream::DEFAULT_RWND);
+}

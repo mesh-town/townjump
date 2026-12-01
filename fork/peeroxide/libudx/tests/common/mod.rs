@@ -98,7 +98,31 @@ pub fn verify_payload(sent: &[u8], received: &[u8]) {
 /// `UDX_FIX=rwa` is on. The window then starts at 64 KiB and grows only while the reader takes data,
 /// so a test whose peer reads late and expects a large window cannot hold; it skips itself.
 pub fn rwa_on() -> bool {
-    std::env::var("UDX_FIX").is_ok_and(|v| v.split(',').any(|t| t.trim().starts_with("rwa")))
+    // Same rule as the library: `rwa` or `rwa2`..`rwa8`.
+    std::env::var("UDX_FIX").is_ok_and(|v| {
+        v.split(',').map(str::trim).any(|t| {
+            t == "rwa"
+                || t.strip_prefix("rwa").is_some_and(|n| {
+                    n.len() == 1 && n.parse::<u32>().is_ok_and(|k| (2..=8).contains(&k))
+                })
+        })
+    })
+}
+
+/// Window of a fresh stream that holds no data: the JS constant 4 MiB, or the 64 KiB floor under `UDX_FIX=rwa`.
+pub fn fresh_window() -> u32 {
+    if rwa_on() { 65_536 } else { 4_194_304 }
+}
+
+/// `packet_hex` (a JS reference packet) with the window field (bytes 8..12) set to `window`, little endian.
+/// The reference carries 4 MiB; under `UDX_FIX=rwa` the only legal difference is this field.
+pub fn with_window(packet_hex: &str, window: u32) -> String {
+    let field: String = window
+        .to_le_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("{}{field}{}", &packet_hex[..16], &packet_hex[24..])
 }
 
 pub async fn with_timeout<F: std::future::Future>(duration: Duration, fut: F) -> F::Output {

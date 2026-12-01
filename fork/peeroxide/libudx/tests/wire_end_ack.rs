@@ -94,7 +94,8 @@ async fn expect_packet(peer: &RawPeer, expected_hex: &str, what: &str) {
         .recv_within(REPLY_WAIT)
         .await
         .unwrap_or_else(|| panic!("{what}: no packet within {REPLY_WAIT:?}"));
-    assert_eq!(hex(&packet), expected_hex, "{what}");
+    let expected = common::with_window(expected_hex, common::fresh_window());
+    assert_eq!(hex(&packet), expected, "{what}");
 }
 
 /// The peer receives no packets for 500 ms.

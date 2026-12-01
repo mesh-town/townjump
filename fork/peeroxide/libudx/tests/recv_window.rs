@@ -20,11 +20,16 @@ const CHUNK: usize = 1000;
 const FLOOR: u32 = 65_536;
 const TEST_LIMIT: Duration = Duration::from_secs(60);
 
+/// The window of a fresh stream that has not read: the maximum, or the floor under `UDX_FIX=rwa`.
+fn start() -> u32 {
+    if common::rwa_on() { FLOOR } else { MAX }
+}
+
 /// Sends `count` DATA packets of `CHUNK` bytes with numbers `first..first + count`, draining the
 /// peer's socket between batches. Returns the highest `ack` and the last window seen.
 async fn flood(peer: &RawPeer, first: u32, count: u32) -> (u32, u32) {
     let payload = vec![7u8; CHUNK];
-    let (mut ack, mut window) = (0, MAX);
+    let (mut ack, mut window) = (0, start());
     for batch in (first..first + count).collect::<Vec<_>>().chunks(32) {
         for &seq in batch {
             peer.send(&data_packet(seq, &payload)).await;
@@ -49,10 +54,20 @@ async fn drain(peer: &RawPeer, duration: Duration) -> Vec<Vec<u8>> {
 
 /// Closes the window of a stream that never reads: more than `MAX` bytes arrive in order.
 async fn fill_window(peer: &RawPeer) -> u32 {
-    let count = MAX / CHUNK as u32 + 5;
+    let count = start() / CHUNK as u32 + 5;
     let (ack, _) = flood(peer, 0, count).await;
     assert_eq!(ack, count, "all packets were received in order");
     count
+}
+
+/// How many packets a reopening test reads and the smallest window it accepts: more than a megabyte of
+/// the maximum window, or (the window is 64 KiB under `UDX_FIX=rwa`) all `count` packets and half the floor.
+fn reopen_plan(count: u32) -> (usize, u32) {
+    if common::rwa_on() {
+        (count as usize, FLOOR / 2)
+    } else {
+        (1154, 1 << 20)
+    }
 }
 
 #[tokio::test]
@@ -64,7 +79,7 @@ async fn unread_bytes_shrink_advertised_window() {
         let (ack, window) = flood(&link.peer, 0, 64).await;
         // then: the window is the maximum less the unread bytes
         assert_eq!(ack, 64);
-        assert_eq!(window, MAX - 64_000);
+        assert_eq!(window, start() - 64_000);
     })
     .await;
 }
@@ -84,7 +99,7 @@ async fn out_of_order_bytes_shrink_window_too() {
         let last = packets.last().expect("an ACK arrives");
         assert_eq!(flags_of(last) & FLAG_SACK, FLAG_SACK);
         assert_eq!(ack_of(last), 0);
-        assert_eq!(window_of(last), MAX - 10_000);
+        assert_eq!(window_of(last), start() - 10_000);
     })
     .await;
 }
@@ -96,8 +111,9 @@ async fn reading_reopens_window_with_pure_ack() {
         let mut link = Link::new().await;
         let count = fill_window(&link.peer).await;
         let _ = drain(&link.peer, Duration::from_millis(300)).await;
-        // when: the application reads more than a megabyte
-        for _ in 0..1154 {
+        // when: the application reads more than a megabyte (everything, under `UDX_FIX=rwa`)
+        let (reads, floor) = reopen_plan(count);
+        for _ in 0..reads {
             let chunk = link.stream.read().await.expect("read").expect("data");
             assert_eq!(chunk.len(), CHUNK);
         }
@@ -105,7 +121,7 @@ async fn reading_reopens_window_with_pure_ack() {
         let packets = drain(&link.peer, Duration::from_millis(500)).await;
         let reopened = packets
             .iter()
-            .any(|packet| flags_of(packet) & 0x01 == 0 && window_of(packet) >= 1 << 20);
+            .any(|packet| flags_of(packet) & 0x01 == 0 && window_of(packet) >= floor);
         assert!(
             reopened,
             "no window update after {count} packets: {packets:?}"
@@ -136,7 +152,7 @@ async fn heartbeat_at_zero_window_answers_current_window() {
         let second = link.peer.recv_within(Duration::from_secs(1)).await;
         // then: the ACK says the window is open
         let (_, packet) = second.expect("an ACK arrives");
-        assert_eq!(window_of(&packet), MAX);
+        assert_eq!(window_of(&packet), start());
     })
     .await;
 }
@@ -262,7 +278,7 @@ async fn duplicate_out_of_order_is_counted_once() {
         // then: the window counts the bytes once
         let packets = drain(&link.peer, Duration::from_millis(400)).await;
         let last = packets.last().expect("an ACK arrives");
-        assert_eq!(window_of(last), MAX - CHUNK as u32);
+        assert_eq!(window_of(last), start() - CHUNK as u32);
         // when: the gap is filled and everything is read
         for seq in 0..=4 {
             link.peer.send(&data_packet(seq, &payload)).await;
@@ -288,15 +304,16 @@ async fn async_read_reopens_window_with_pure_ack() {
         } = Link::new().await;
         let count = fill_window(&peer).await;
         let _ = drain(&peer, Duration::from_millis(300)).await;
-        // when: the adapter reads more than a megabyte
+        // when: the adapter reads more than a megabyte (everything, under `UDX_FIX=rwa`)
+        let (reads, floor) = reopen_plan(count);
         let mut adapter = stream.into_async_stream();
-        let mut buf = vec![0u8; 1154 * CHUNK];
+        let mut buf = vec![0u8; reads * CHUNK];
         adapter.read_exact(&mut buf).await.expect("read");
         // then: an ACK without DATA with a window of at least a megabyte arrives
         let packets = drain(&peer, Duration::from_millis(500)).await;
         let reopened = packets
             .iter()
-            .any(|packet| flags_of(packet) & 0x01 == 0 && window_of(packet) >= 1 << 20);
+            .any(|packet| flags_of(packet) & 0x01 == 0 && window_of(packet) >= floor);
         assert!(
             reopened,
             "no window update after {count} packets: {packets:?}"
@@ -327,6 +344,9 @@ fn assert_window_update(packets: &[Vec<u8>]) {
 
 #[tokio::test]
 async fn growing_the_maximum_sends_window_update() {
+    if common::rwa_on() {
+        return; // under `UDX_FIX=rwa` a higher cap leaves the window as it is; `lower_cap_lowers_window` covers it
+    }
     with_timeout(TEST_LIMIT, async {
         // given: the window is closed at the floor maximum
         let link = Link::new().await;
@@ -342,6 +362,9 @@ async fn growing_the_maximum_sends_window_update() {
 
 #[tokio::test]
 async fn adapter_growing_the_maximum_sends_window_update() {
+    if common::rwa_on() {
+        return; // under `UDX_FIX=rwa` a higher cap leaves the window as it is; `lower_cap_lowers_window` covers it
+    }
     with_timeout(TEST_LIMIT, async {
         // given: the window of an adapter is closed at the floor maximum
         let Link {

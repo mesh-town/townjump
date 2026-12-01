@@ -119,13 +119,17 @@ async fn relay_large_transfer() {
             .expect("connect peer_b");
 
         let payload = random_payload(1024 * 1024);
-        peer_a_stream.write(&payload).await.expect("write");
-
-        let mut received = Vec::new();
-        while received.len() < payload.len() {
-            let chunk = peer_b_stream.read().await.expect("read").expect("EOF");
-            received.extend_from_slice(&chunk);
-        }
+        // `write` waits for the ACK of every byte, so the reader runs in parallel with it.
+        let write = async { peer_a_stream.write(&payload).await.expect("write") };
+        let read = async {
+            let mut received = Vec::new();
+            while received.len() < payload.len() {
+                let chunk = peer_b_stream.read().await.expect("read").expect("EOF");
+                received.extend_from_slice(&chunk);
+            }
+            received
+        };
+        let ((), received) = tokio::join!(write, read);
         verify_payload(&payload, &received);
     })
     .await;
