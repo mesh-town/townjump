@@ -3,6 +3,26 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.36
+
+- New field `StreamLimits.recv_window_auto`: each stream selects its receive window. The window starts at 64 KiB. Then
+  it is 4 × the smaller of two values in one round trip: the bytes received and the bytes read. The window doubles when
+  more than half of it is in use and the reader keeps up. The maximum is `recv_window_max`. The default does not change:
+  without the field, the window is fixed.
+- New field `StreamLimits.recv_budget` (bytes): a soft limit for the received and unread bytes of all streams of a node.
+  A budget turns on `recv_window_auto`. The node divides the free part of the budget between the streams that hold
+  bytes. The minimum window is 64 KiB for each stream.
+- Speed with `recv_window_auto`, relative to a fixed 4 MiB window, on a path with a 300 ms round-trip time: 0.92 to
+  1.04 for download, 0.88 to 0.95 for upload.
+- Budget, 8 streams with slow readers, budget 1 MiB: after the first 5 seconds, the unread total stays between 0.92 and
+  1.07 × the budget.
+- The budget is not a hard limit. It counts received bytes only. It does not count the windows that the node advertised
+  while it was almost empty. When 8 streams started at the same time, the unread total was up to 1.93 × the budget for
+  approximately 2 seconds. This value can be higher when more streams start together (not measured).
+- With a budget of 64 KiB for each stream and 8 % packet loss, the total speed was 0.93 × the speed without a budget.
+- Diagnostics: the `ZR` line (`UDX_DIAG=r`) has two new fields: `nb` (bytes of the budget in use) and `nh` (streams that
+  hold bytes). The tokens `rwa4`, `rwa8` and `rwp` of `UDX_FIX` are for diagnostics only.
+
 ## 0.1.35
 
 - Pacing: the pacer now keeps the BBR pacing rate exactly. It holds a signed token balance: a send may take the balance
