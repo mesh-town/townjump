@@ -170,12 +170,19 @@ impl StreamInner {
     }
 
     /// Switches the automatic rule (multiplier 4) on or off (before the first data). The token `UDX_FIX=rwaN`
-    /// is stronger: with it the rule is on with the token's multiplier whatever `on` says.
+    /// is stronger: with it the rule is on with the token's multiplier whatever `on` says, and it grows by
+    /// pressure only with the token `rwp`. A rule that the field creates also grows by pressure.
     pub(crate) fn set_recv_window_auto(&mut self, on: bool) {
-        let k = fix::rwa_k().or(on.then_some(AUTO_FIELD_K));
+        let token = fix::rwa_k();
+        let k = token.or(on.then_some(AUTO_FIELD_K));
         match (k, self.auto.is_some()) {
             (Some(k), false) => {
-                self.auto = Some(recv_auto::Auto::new(k));
+                let mut auto = recv_auto::Auto::new(k);
+                if token.is_none() {
+                    auto.pressure = true;
+                    log_field_rule(k);
+                }
+                self.auto = Some(auto);
                 self.recv_rwnd_max = MIN_RECV_WINDOW.min(self.recv_rwnd_cap);
             }
             (None, true) => {
@@ -272,6 +279,12 @@ impl UdxStream {
             inner.send_window_update();
         }
     }
+}
+
+/// Logs once per process that the field made the rule and that it grows by pressure.
+fn log_field_rule(k: u32) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| tracing::info!("receive window auto, k={k}: grows by pressure (node field)"));
 }
 
 #[cfg(test)]

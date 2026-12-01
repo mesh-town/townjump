@@ -15,9 +15,9 @@ pub struct StreamLimits {
     /// Write threshold in bytes (`UdxAsyncStream::set_write_high_watermark`).
     pub write_high_watermark: Option<usize>,
     /// Receive memory of the whole node in bytes: the sum of the received and not yet read data of all its streams
-    /// stays near it (`libudx::RecvBudget`). `None` — no budget.
+    /// stays near it (`libudx::RecvBudget`). `None` — no budget. A budget turns the window rule on; the limit is soft.
     pub recv_budget: Option<u64>,
-    /// Receive window rule: starts at 64 KiB and grows with the reader (multiplier 4); off by default.
+    /// Receive window rule: starts at 64 KiB; the window grows with the reader and by pressure; off by default.
     pub recv_window_auto: bool,
 }
 
@@ -57,7 +57,7 @@ impl NodeLimits {
         if let Some(budget) = &self.budget {
             stream.set_recv_budget(budget.clone());
         }
-        if self.limits.recv_window_auto {
+        if self.limits.recv_window_auto || self.limits.recv_budget.is_some() {
             stream.set_recv_window_auto(true);
         }
     }

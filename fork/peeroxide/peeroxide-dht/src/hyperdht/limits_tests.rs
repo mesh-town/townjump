@@ -65,16 +65,12 @@ async fn apply_sets_only_the_given_knobs() {
 
 /// A pair of streams over loopback; the reader (second) takes the node limits, does not read, and the writer
 /// sends 1 MiB. Returns the budget bytes the reader holds once the count stops growing.
-async fn held_by_idle_reader(recv_window_auto: bool) -> u64 {
+async fn held_by_idle_reader(limits: StreamLimits) -> u64 {
     use std::net::SocketAddr;
     use std::time::Duration;
     use tokio::io::AsyncWriteExt;
     let runtime = libudx::UdxRuntime::new().expect("runtime");
-    let limits = NodeLimits::new(StreamLimits {
-        recv_budget: Some(8 << 20),
-        recv_window_auto,
-        ..StreamLimits::default()
-    });
+    let limits = NodeLimits::new(limits);
     let any: SocketAddr = "127.0.0.1:0".parse().expect("addr");
     let sa = runtime.create_socket().await.expect("socket");
     let sb = runtime.create_socket().await.expect("socket");
@@ -94,7 +90,12 @@ async fn held_by_idle_reader(recv_window_auto: bool) -> u64 {
         let _ = writer.write_all(&vec![7u8; 1 << 20]).await;
         writer
     });
-    let budget = limits.budget().expect("budget").clone();
+    // Without a node budget, a budget of the test only counts the bytes (it does not change the window rule).
+    let budget = limits.budget().cloned().unwrap_or_else(|| {
+        let b = Arc::new(RecvBudget::new(1 << 30));
+        reader.set_recv_budget(b.clone());
+        b
+    });
     let (mut last, mut steady) = (u64::MAX, 0);
     for _ in 0..25 {
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -110,19 +111,46 @@ async fn held_by_idle_reader(recv_window_auto: bool) -> u64 {
     last
 }
 
+const WITH_BUDGET: StreamLimits = StreamLimits {
+    recv_window_max: None,
+    send_window_max: None,
+    write_high_watermark: None,
+    recv_budget: Some(8 << 20),
+    recv_window_auto: false,
+};
+
+fn token_on() -> bool {
+    std::env::var("UDX_FIX").is_ok_and(|v| v.contains("rwa"))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn node_limits_apply_turns_window_rule_on() {
-    if std::env::var("UDX_FIX").is_ok_and(|v| v.contains("rwa")) {
+    if token_on() {
         return; // the token turns the rule on without the field
     }
-    let with_rule = held_by_idle_reader(true).await;
-    assert!(
-        with_rule <= 128 * 1024,
-        "rule on: the reader holds {with_rule}"
-    );
-    let without = held_by_idle_reader(false).await;
-    assert!(
-        without >= 512 * 1024,
-        "rule off: the reader holds {without}"
-    );
+    let held = held_by_idle_reader(StreamLimits {
+        recv_window_auto: true,
+        ..WITH_BUDGET
+    })
+    .await;
+    assert!(held <= 128 * 1024, "rule on: the reader holds {held}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn budget_turns_rule_on() {
+    if token_on() {
+        return;
+    }
+    // The window of the stream starts at 64 KiB: an idle reader holds little, with no `recv_window_auto`.
+    let held = held_by_idle_reader(WITH_BUDGET).await;
+    assert!(held <= 128 * 1024, "budget only: the reader holds {held}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn default_limits_keep_fixed_window() {
+    if token_on() {
+        return;
+    }
+    let held = held_by_idle_reader(StreamLimits::default()).await;
+    assert!(held >= 512 * 1024, "no field: the reader holds {held}");
 }

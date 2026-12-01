@@ -143,3 +143,17 @@ fn ack_carries_grown_window() {
     assert_eq!(inner.recv_rwnd_max, 131_072);
     assert_eq!(inner.advertised_window(), 131_072 - 1000);
 }
+
+#[test]
+fn field_turns_pressure_on() {
+    let mut inner = stream_inner();
+    inner.set_recv_window_auto(true);
+    let auto = inner.auto.as_ref().expect("rule on");
+    // The token `rwaN` is stronger than the field and grows by pressure only with `rwp`.
+    let by_field = crate::native::stream::fix::rwa_k().is_none();
+    assert_eq!(auto.pressure, by_field);
+    assert_eq!(
+        inner.recv_rwnd_max,
+        MIN_RECV_WINDOW.min(inner.recv_rwnd_cap)
+    );
+}
