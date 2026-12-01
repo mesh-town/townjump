@@ -88,6 +88,9 @@ async fn fill_until_pending(a: &mut UdxAsyncStream, chunk: &[u8]) -> usize {
 
 #[tokio::test]
 async fn writes_pause_at_write_budget() {
+    if common::rwa_on() {
+        return; // the peer reads late: needs the 4 MiB window that `UDX_FIX=rwa` starts without
+    }
     let _ = tracing_subscriber::fmt::try_init();
     // The boundary before ACK takes seconds in a debug build: headroom over the overall 15 s timeout.
     common::with_timeout(Duration::from_secs(60), async {
@@ -134,6 +137,9 @@ async fn single_write_is_capped_at_write_budget() {
 
 #[tokio::test]
 async fn parked_writer_resumes_on_acks_without_flush() {
+    if common::rwa_on() {
+        return; // the peer reads late: needs the 4 MiB window that `UDX_FIX=rwa` starts without
+    }
     let _ = tracing_subscriber::fmt::try_init();
     common::with_timeout(Duration::from_secs(60), async {
         let Pair {
@@ -262,6 +268,9 @@ async fn write_after_peer_reset_fails() {
 
 #[tokio::test]
 async fn shutdown_then_drop_is_eof_for_lagging_reader() {
+    if common::rwa_on() {
+        return; // the peer reads late: needs the 4 MiB window that `UDX_FIX=rwa` starts without
+    }
     let _ = tracing_subscriber::fmt::try_init();
     common::with_timeout(common::DEFAULT_TIMEOUT, async {
         let Pair {

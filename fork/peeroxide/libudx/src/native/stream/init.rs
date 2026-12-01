@@ -7,6 +7,7 @@ impl StreamInner {
         read_tx: mpsc::UnboundedSender<StreamEvent>,
         close_tx: Option<oneshot::Sender<()>>,
     ) -> Self {
+        let auto = fix::rwa_k().map(recv_auto::Auto::new);
         Self {
             remote_id: 0,
             remote_addr: None,
@@ -22,7 +23,13 @@ impl StreamInner {
             recv_buf: BTreeMap::new(),
             recv_stamp: 0,
             remote_ended: false,
-            recv_rwnd_max: DEFAULT_RWND,
+            recv_rwnd_max: if auto.is_some() {
+                recv_window::MIN_RECV_WINDOW
+            } else {
+                DEFAULT_RWND
+            },
+            recv_rwnd_cap: DEFAULT_RWND,
+            auto,
             unread: 0,
             recv_buf_bytes: 0,
             read_closed: false,
@@ -35,6 +42,7 @@ impl StreamInner {
             last_rx: None,
             rto_fires: 0,
             zp: diag::Zp::default(),
+            zr: diag::Zr::default(),
             send_rwnd: DEFAULT_RWND,
             write_high_watermark: WRITE_HIGH_WATERMARK,
             send_window_max: u32::MAX,

@@ -34,8 +34,12 @@ pub(crate) struct StreamInner {
     pub(super) recv_stamp: u64,
     /// The peer's END was delivered to the reader (JS `UDX_STREAM_ENDED_REMOTE`).
     pub(super) remote_ended: bool,
-    /// Largest window we advertise (`set_recv_window_max`; default `DEFAULT_RWND`).
+    /// The window maximum in force now: `recv_rwnd_cap`, or less while the automatic window (`recv_auto.rs`) is growing.
     pub(super) recv_rwnd_max: u32,
+    /// Ceiling of the window set by `set_recv_window_max` (default `DEFAULT_RWND`).
+    pub(super) recv_rwnd_cap: u32,
+    /// Automatic window state; `None` without the token `UDX_FIX=rwa`.
+    pub(super) auto: Option<recv_auto::Auto>,
     /// Bytes of `Data` handed to the reader's channel and not yet taken by the reader.
     pub(super) unread: usize,
     /// Payload bytes in `recv_buf` (out-of-order).
@@ -58,6 +62,8 @@ pub(crate) struct StreamInner {
     pub(super) rto_fires: u32,
     /// Z diagnostics: loss-marking counters and the `ZP` line clock.
     pub(super) zp: diag::Zp,
+    /// Z diagnostics: the `ZR` receiver probe state (only under `UDX_DIAG=r`).
+    pub(super) zr: diag::Zr,
 
     // ── Flow control ──
     /// Remote's last advertised receive window.
@@ -124,6 +130,7 @@ impl StreamInner {
     /// disconnected, and drop `notify_tx` so future sends fail fast.
     /// Idempotent — safe to call more than once.
     pub(super) fn terminate(&mut self) {
+        self.zr_close();
         self.connected = false;
         self.notify_tx = None;
         self.mark_closed();

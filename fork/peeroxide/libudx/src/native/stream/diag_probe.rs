@@ -16,6 +16,8 @@ pub(in crate::native::stream) struct Zp {
     pub(in crate::native::stream) marks_enter: u64,
     /// RTO marks.
     pub(in crate::native::stream) marks_rto: u64,
+    /// Over the current second: send steps stopped by the peer window (smaller than `cwnd`), not by `cwnd`.
+    pub(in crate::native::stream) rwl: u64,
     /// Over the current second: `mark_sacked` lookups and entries walked in `detect_losses_at`.
     pub(in crate::native::stream) sack_lookups: u64,
     pub(in crate::native::stream) rack_visits: u64,
@@ -66,6 +68,11 @@ pub(in crate::native::stream) struct View {
     pub(in crate::native::stream) rack_rtt_ms: u64,
     pub(in crate::native::stream) reo_wnd_ms: u64,
     pub(in crate::native::stream) min_rtt_ms: Option<u32>,
+    /// Own and peer stream numbers, smoothed RTT in us (0 before the first sample), the peer window in bytes.
+    pub(in crate::native::stream) lid: u32,
+    pub(in crate::native::stream) rid: u32,
+    pub(in crate::native::stream) srtt_us: u64,
+    pub(in crate::native::stream) rwnd: u32,
 }
 
 impl Zp {
@@ -154,12 +161,13 @@ impl Zp {
         let recv_n = RECV_N.load(Ordering::Relaxed);
         let ap = self.take_ap();
         let rtt = self.rtt.take();
+        let rwl = std::mem::take(&mut self.rwl);
         let (lookups, visits) = (
             std::mem::take(&mut self.sack_lookups),
             std::mem::take(&mut self.rack_visits),
         );
         format!(
-            "ZP t={t_ms} us={} remote_acked={} seq={} map_len={} map_min={} sacked={} lost={} inflight={} cwnd_cmp={} cwnd_lim={} rack_rtt={} reo_wnd={} min_rtt={} marks_ack={} marks_timer={} marks_enter={} marks_rto={} dq_n={n} dq_p50_us={p50} dq_p90_us={p90} dq_max_us={max} q_last={q_last} q_max={q_max} sack_lookups={lookups} rack_visits={visits} recv_n={recv_n} proc_n={} {ap} {rtt}",
+            "ZP t={t_ms} us={} remote_acked={} seq={} map_len={} map_min={} sacked={} lost={} inflight={} cwnd_cmp={} cwnd_lim={} rack_rtt={} reo_wnd={} min_rtt={} marks_ack={} marks_timer={} marks_enter={} marks_rto={} dq_n={n} dq_p50_us={p50} dq_p90_us={p90} dq_max_us={max} q_last={q_last} q_max={q_max} sack_lookups={lookups} rack_visits={visits} recv_n={recv_n} proc_n={} {ap} {rtt} lid={} rid={} srtt_us={} rwnd={} rwl={rwl}",
             now_us(),
             v.remote_acked,
             v.seq,
@@ -177,7 +185,11 @@ impl Zp {
             self.marks_timer,
             self.marks_enter,
             self.marks_rto,
-            self.proc_n
+            self.proc_n,
+            v.lid,
+            v.rid,
+            v.srtt_us,
+            v.rwnd
         )
     }
 }

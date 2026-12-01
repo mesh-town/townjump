@@ -41,6 +41,7 @@ pub(super) fn handle_data_packet(
         send_ack(&guard);
         // Counted under the lock already held; a send to a gone reader is counted too (nobody reads the stats then).
         guard.read_stats.record(data_bytes(&events));
+        guard.zr_tick();
         (events, guard.read_tx.clone())
     };
     for event in events {
@@ -88,6 +89,7 @@ impl StreamInner {
         flags: u8,
     ) -> Vec<StreamEvent> {
         let mut events = Vec::new();
+        let mut fresh = 0;
 
         // Duplicate or already-received packet — ignore
         if seq_diff(seq, self.next_remote_seq) < 0 {
@@ -96,6 +98,7 @@ impl StreamInner {
 
         if seq == self.next_remote_seq {
             // In-order: deliver directly (always taken, a retransmission ignores the window)
+            fresh = payload.len();
             push_events(&mut events, payload, flags);
             self.next_remote_seq = seq.wrapping_add(1);
 
@@ -114,6 +117,7 @@ impl StreamInner {
             // Out-of-order: buffer for later delivery
             if let std::collections::btree_map::Entry::Vacant(slot) = self.recv_buf.entry(Seq(seq))
             {
+                fresh = payload.len();
                 self.recv_buf_bytes += payload.len();
                 self.recv_stamp += 1;
                 let stamp = self.recv_stamp;
@@ -125,6 +129,8 @@ impl StreamInner {
             }
         }
 
+        self.auto_data(fresh, Instant::now());
+        self.zr_data(fresh);
         self.remote_ended |= events.iter().any(|e| matches!(e, StreamEvent::End));
         events
     }

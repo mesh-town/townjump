@@ -11,6 +11,15 @@ async fn fired(rx: &mut oneshot::Receiver<()>, within: Duration) -> bool {
     matches!(tokio::time::timeout(within, rx).await, Ok(Ok(())))
 }
 
+/// Window in the first packets of a stream: the cap, or the 64 KiB start under `UDX_FIX=rwa`.
+fn expected_first_window() -> u32 {
+    if fix::rwa_k().is_some() {
+        recv_window::MIN_RECV_WINDOW
+    } else {
+        DEFAULT_RWND
+    }
+}
+
 async fn read_or_none(stream: &mut UdxStream, within: Duration) -> Option<Vec<u8>> {
     let got = tokio::time::timeout(within, stream.read()).await.ok()?;
     got.ok().flatten()
@@ -55,7 +64,7 @@ async fn try_send_message_frames_type_0x08() {
     let header = Header::decode(&packet).unwrap();
     assert_eq!(
         (header.recv_window, header.seq, header.ack),
-        (DEFAULT_RWND, 1, 1)
+        (expected_first_window(), 1, 1)
     );
     // and the next DATA carries the same seq
     let (data, _) = write_acked(&rig.stream, &rig.r1, b"b").await;

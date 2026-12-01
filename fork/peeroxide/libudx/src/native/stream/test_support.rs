@@ -6,7 +6,11 @@ use std::time::Duration;
 
 pub(super) fn stream_inner() -> StreamInner {
     let (read_tx, _read_rx) = mpsc::unbounded_channel();
-    StreamInner::new(read_tx, None)
+    let mut inner = StreamInner::new(read_tx, None);
+    // Tests start from the plain window even when the process runs with `UDX_FIX=rwa`; `enable_auto` opts in.
+    inner.auto = None;
+    inner.recv_rwnd_max = inner.recv_rwnd_cap;
+    inner
 }
 
 /// Registers `count` sent DATA from `first` (mod 2^32): remote_acked = first, next_seq = first+count.

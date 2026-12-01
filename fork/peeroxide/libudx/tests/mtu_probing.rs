@@ -100,17 +100,21 @@ async fn mtu_probing_does_not_interfere_with_sack() {
         let (stream_a, mut stream_b, _sa, _sb) = create_connected_pair(&runtime).await;
 
         let payload = random_payload(100 * 1024);
-        stream_a.write(&payload).await.expect("write failed");
-
-        let mut received = Vec::new();
-        while received.len() < payload.len() {
-            let chunk = stream_b
-                .read()
-                .await
-                .expect("read failed")
-                .expect("unexpected EOF");
-            received.extend_from_slice(&chunk);
-        }
+        // `write` waits for the ACK of every byte, so the reader runs in parallel with it.
+        let write = async { stream_a.write(&payload).await.expect("write failed") };
+        let read = async {
+            let mut received = Vec::new();
+            while received.len() < payload.len() {
+                let chunk = stream_b
+                    .read()
+                    .await
+                    .expect("read failed")
+                    .expect("unexpected EOF");
+                received.extend_from_slice(&chunk);
+            }
+            received
+        };
+        let ((), received) = tokio::join!(write, read);
         verify_payload(&payload, &received);
     })
     .await;
@@ -126,17 +130,21 @@ async fn mtu_data_integrity_across_mtu_change() {
         let (stream_a, mut stream_b, _sa, _sb) = create_connected_pair(&runtime).await;
 
         let payload = random_payload(100 * 1024);
-        stream_a.write(&payload).await.expect("write failed");
-
-        let mut received = Vec::new();
-        while received.len() < payload.len() {
-            let chunk = stream_b
-                .read()
-                .await
-                .expect("read failed")
-                .expect("unexpected EOF");
-            received.extend_from_slice(&chunk);
-        }
+        // `write` waits for the ACK of every byte, so the reader runs in parallel with it.
+        let write = async { stream_a.write(&payload).await.expect("write failed") };
+        let read = async {
+            let mut received = Vec::new();
+            while received.len() < payload.len() {
+                let chunk = stream_b
+                    .read()
+                    .await
+                    .expect("read failed")
+                    .expect("unexpected EOF");
+                received.extend_from_slice(&chunk);
+            }
+            received
+        };
+        let ((), received) = tokio::join!(write, read);
         verify_payload(&payload, &received);
     })
     .await;

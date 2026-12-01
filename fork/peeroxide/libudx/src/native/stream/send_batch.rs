@@ -93,6 +93,11 @@ impl StreamInner {
             sacked: self.outgoing.sacked(),
             ca_state: self.congestion.ca_state as u8,
         });
+        let peer_limited = pacing_delay.is_none()
+            && self.send_queue.front().is_some()
+            && self.inflight() >= self.congestion.send_limit(self.effective_send_rwnd())
+            && self.congestion.send_limit(self.effective_send_rwnd()) < self.congestion.cwnd;
+        self.zp.rwl += u64::from(peer_limited);
         if let Some(t) = self.zp.due(Instant::now()) {
             eprintln!("{}", self.zp.line(t, &self.zp_view()));
         }
