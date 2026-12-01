@@ -168,6 +168,25 @@ mod sending {
         // then: we got here without a panic
     }
 
+    #[test]
+    fn send_ack_records_sent_window() {
+        // given: the node budget is nearly spent, so the window that goes to the peer is 0
+        let budget = Arc::new(crate::native::recv_budget::RecvBudget::new(1024 * 1024));
+        let mut inner = stream_inner();
+        inner.set_recv_budget(budget.clone());
+        budget.add(960 * 1024);
+        inner.note_unread(64 * 1024);
+        assert_eq!(inner.last_sent_window.get(), None);
+        // when: a pure receiver sends its ACK
+        send_ack(&inner);
+        // then: the ACK window is the one the peer holds
+        assert_eq!(inner.last_sent_window.get(), Some(0));
+        // when: another stream frees budget, then this reader reads
+        budget.sub(200 * 1024);
+        // then: the peer still holds 0, so the read is worth an update
+        assert!(inner.release_read(32 * 1024));
+    }
+
     #[tokio::test]
     async fn ack_carries_next_send_seq_and_next_remote_seq() {
         // given: receive reached seq 3, an unsent seq 4 in the queue
