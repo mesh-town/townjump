@@ -7,7 +7,11 @@ impl StreamInner {
         read_tx: mpsc::UnboundedSender<StreamEvent>,
         close_tx: Option<oneshot::Sender<()>>,
     ) -> Self {
-        let auto = fix::rwa_k().map(recv_auto::Auto::new);
+        let auto = fix::rwa_k().map(|k| {
+            let mut a = recv_auto::Auto::new(k);
+            a.pressure = fix::rwp_on();
+            a
+        });
         Self {
             remote_id: 0,
             remote_addr: None,

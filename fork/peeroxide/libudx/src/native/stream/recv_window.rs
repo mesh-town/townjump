@@ -60,6 +60,20 @@ impl StreamInner {
         };
         let adv = self.advertised_window();
         let unread = self.unread;
+        let ooo = self.recv_buf_bytes;
+        let pressed = self
+            .auto
+            .as_mut()
+            .and_then(|a| a.pressure_grow(bytes, unread, ooo, max, cap));
+        let max = pressed.unwrap_or(max);
+        if let Some(p) = pressed {
+            self.recv_rwnd_max = p;
+        }
+        let adv = if pressed.is_some() {
+            self.advertised_window()
+        } else {
+            adv
+        };
         if let Some(new) = self
             .auto
             .as_mut()

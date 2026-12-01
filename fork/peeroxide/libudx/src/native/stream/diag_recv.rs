@@ -28,6 +28,8 @@ pub(in crate::native::stream) struct RecvView {
     pub(in crate::native::stream) grows: u64,
     /// Largest `taken` among epochs closed in the second.
     pub(in crate::native::stream) tkmax: u64,
+    /// Growths by pressure since the stream start (the line prints the second's share).
+    pub(in crate::native::stream) pressure_grows: u64,
     /// Shrink target, 0 — none.
     pub(in crate::native::stream) shrto: u32,
 }
@@ -60,6 +62,7 @@ pub(in crate::native::stream) struct Zr {
     rw_min_us: Option<u64>,
     ep_base: u64,
     grow_base: u64,
+    pg_base: u64,
 }
 
 impl Zr {
@@ -152,6 +155,7 @@ impl Zr {
         self.rw_last_us = 0;
         self.ep_base = v.epochs;
         self.grow_base = v.grows;
+        self.pg_base = v.pressure_grows;
     }
 
     /// The `ZR` line (`t` is ms since the first call; `rw_min_us=-1` means no window time measured yet); second counters are reset.
@@ -160,7 +164,7 @@ impl Zr {
         let ooo_max = self.ooo_max.max(v.ooo);
         let rd = v.delivered.saturating_sub(self.rd_base);
         let line = format!(
-            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={}{}",
+            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={} pg={}{}",
             self.lid,
             v.rid,
             v.max,
@@ -179,6 +183,7 @@ impl Zr {
             v.grows.saturating_sub(self.grow_base),
             v.tkmax,
             v.shrto,
+            v.pressure_grows.saturating_sub(self.pg_base),
             v.nb.map_or(String::new(), |n| format!(" nb={n}")),
         );
         self.reset_second(v);
@@ -189,7 +194,7 @@ impl Zr {
 /// Glue to the stream state. Every method does nothing without the `r` token (`on == false`) and prints nothing itself
 /// in the `_at` form, so tests can read the line.
 impl StreamInner {
-    fn recv_view(&self) -> RecvView {
+    pub(in crate::native::stream) fn recv_view(&self) -> RecvView {
         RecvView {
             rid: self.remote_id,
             max: self.recv_rwnd_max,
@@ -206,6 +211,7 @@ impl StreamInner {
             epochs: self.auto.as_ref().map_or(0, |a| a.epochs),
             grows: self.auto.as_ref().map_or(0, |a| a.grows),
             tkmax: self.auto.as_ref().map_or(0, |a| a.tk_max_sec),
+            pressure_grows: self.auto.as_ref().map_or(0, |a| a.pressure_grows),
             nb: self.budget.as_ref().map(|s| s.budget().used()),
             shrto: self.auto.as_ref().and_then(|a| a.shrink_to).unwrap_or(0),
         }

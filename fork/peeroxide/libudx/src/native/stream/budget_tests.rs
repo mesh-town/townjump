@@ -214,3 +214,37 @@ fn window_update_on_floor() {
     assert_eq!(inner.advertised_window(), 0);
     assert!(inner.release_read(32 * KIB), "the floor step is crossed");
 }
+
+fn pressured(inner: &mut StreamInner) {
+    inner.enable_auto(4);
+    inner.auto.as_mut().expect("auto").pressure = true;
+}
+
+#[test]
+fn pressure_growth_holds_near_budget() {
+    // Without a budget the out-of-order bytes press the window open.
+    let mut free = stream_inner();
+    pressured(&mut free);
+    data(&mut free, 5, 40_000);
+    assert!(free.recv_rwnd_max > MIN_RECV_WINDOW, "pressure grows");
+    // At 3/4 of the budget the same pressure leaves the maximum alone.
+    let (mut near, budget) = with_budget(1024 * KIB);
+    budget.add(768 * KIB);
+    pressured(&mut near);
+    data(&mut near, 5, 40_000);
+    assert_eq!(near.recv_rwnd_max, MIN_RECV_WINDOW);
+    assert_eq!(near.auto.as_ref().expect("auto").pressure_grows, 0);
+}
+
+#[test]
+fn budget_clamp_is_not_pressure() {
+    // The budget cuts the advertised window to about half of the maximum; the stream holds almost nothing.
+    let (mut inner, budget) = with_budget(512 * KIB);
+    budget.add(380 * KIB);
+    pressured(&mut inner);
+    inner.recv_rwnd_max = 256 * KIB as u32;
+    assert!(inner.advertised_window() <= 132 * KIB as u32);
+    data(&mut inner, 5, 20_000);
+    assert_eq!(inner.recv_rwnd_max, 256 * KIB as u32);
+    assert_eq!(inner.auto.as_ref().expect("auto").pressure_grows, 0);
+}
