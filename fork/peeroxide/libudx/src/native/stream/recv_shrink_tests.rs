@@ -205,3 +205,41 @@ fn off_without_token_unchanged() {
     inner.release_read(3000);
     assert_eq!(inner.recv_rwnd_max, MAX);
 }
+
+#[test]
+fn release_beyond_unread_keeps_edge() {
+    let mut inner = stream_inner();
+    inner.enable_auto(4);
+    inner.recv_rwnd_max = MAX;
+    inner.unread = 1000;
+    inner.auto.as_mut().unwrap().shrink_to = Some(80_000);
+    let before = inner.unread as u64 + u64::from(inner.advertised_window());
+    // The reader asks to release 3000, but only 1000 bytes were queued: the step uses 1000 / 2.
+    inner.release_read(3000);
+    assert_eq!(inner.unread, 0);
+    assert_eq!(inner.recv_rwnd_max, MAX - 500);
+    let after = 1000 + inner.unread as u64 + u64::from(inner.advertised_window());
+    assert!(
+        after >= 1000 + before - 1000,
+        "edge moved back: {after} < {before}"
+    );
+}
+
+#[test]
+fn streak_restarts_after_break() {
+    // a) one fast epoch (unread between max / 4 and max / 2) breaks the streak.
+    let (mut a, t0) = auto();
+    let now = run(&mut a, t0, &[20_000; 5], 400_000, MAX);
+    let now = run(&mut a, now, &[20_000], 200_000, MAX);
+    run(&mut a, now, &[20_000; 3], 400_000, MAX);
+    assert_eq!(a.shrink_to, None);
+    // b) a growth epoch restarts the streak too.
+    let (mut a, t0) = auto();
+    let now = run(&mut a, t0, &[20_000; 5], 400_000, MAX);
+    a.epoch_rx = 500_000;
+    a.epoch_taken = 500_000;
+    let now = now + ms(330);
+    assert!(a.on_data(now, 1000, 400_000, 0, MAX, CAP).is_some());
+    run(&mut a, now, &[20_000; 3], 400_000, MAX);
+    assert_eq!(a.shrink_to, None);
+}

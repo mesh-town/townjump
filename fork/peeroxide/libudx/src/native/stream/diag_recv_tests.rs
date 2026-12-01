@@ -224,3 +224,27 @@ fn zr_line_has_shrink_fields() {
         assert_eq!(line.matches(&format!(" {key}=")).count(), 1, "{line}");
     }
 }
+
+#[test]
+fn recv_view_reports_shrink_state() {
+    let mut inner = stream_inner();
+    inner.enable_auto(4);
+    let t0 = Instant::now();
+    let auto = inner.auto.as_mut().unwrap();
+    auto.rtt = Some(Duration::from_millis(330));
+    auto.epoch_start = Some(t0);
+    inner.zr_data_at(true, 1000, t0);
+    assert_eq!(inner.zr_tick_at(true, t0), None);
+    let auto = inner.auto.as_mut().unwrap();
+    auto.epoch_taken = 20_000;
+    inner.auto_data(1000, t0 + Duration::from_millis(330));
+    inner.auto.as_mut().unwrap().shrink_to = Some(80_000);
+    let v = inner.recv_view();
+    assert_eq!((v.tkmax, v.shrto), (20_000, 80_000));
+    let line = inner
+        .zr_tick_at(true, t0 + Duration::from_millis(1100))
+        .expect("line");
+    assert!(line.ends_with(" tkmax=20000 shrto=80000"), "{line}");
+    let v = inner.recv_view();
+    assert_eq!((v.tkmax, v.shrto), (0, 80_000));
+}
