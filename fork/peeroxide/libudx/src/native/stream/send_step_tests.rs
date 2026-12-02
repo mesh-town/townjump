@@ -40,24 +40,39 @@ fn peer_socket() -> (StdUdp, SocketAddr) {
 
 #[test]
 fn after_step_rearms_exactly_by_pacing_delay() {
-    // given: rows (delay, has_more, shutting_down) -> expectation
+    // given: rows (delay, has_more, in_flight, shutting_down) -> expectation
     let d = Duration::from_micros(300);
     let far = ControlFlow::Continue(FAR_FUTURE);
     let rows = [
-        ((Some(d), true, false), ControlFlow::Continue(d)),
-        ((None, true, false), far),
-        ((None, false, true), ControlFlow::Break(())),
-        ((Some(d), true, true), ControlFlow::Continue(d)),
-        ((None, false, false), far),
+        ((Some(d), true, false, false), ControlFlow::Continue(d)),
+        ((None, true, false, false), far),
+        ((None, false, false, true), ControlFlow::Break(())),
+        ((Some(d), true, false, true), ControlFlow::Continue(d)),
+        ((None, false, false, false), far),
     ];
-    for ((delay, more, down), want) in rows {
+    for ((delay, more, flight, down), want) in rows {
         // when, then
         assert_eq!(
-            after_step(delay, more, down),
+            after_step(delay, more, flight, down),
             want,
-            "{delay:?} {more} {down}"
+            "{delay:?} {more} {flight} {down}"
         );
     }
+}
+
+#[test]
+fn after_step_keeps_running_while_end_is_unacked() {
+    // given: shutting down, queue empty, sent packets (our END) not acked
+    // when, then
+    assert_eq!(
+        after_step(None, false, true, true),
+        ControlFlow::Continue(FAR_FUTURE)
+    );
+}
+
+#[test]
+fn after_step_breaks_when_shutdown_and_everything_acked() {
+    assert_eq!(after_step(None, false, false, true), ControlFlow::Break(()));
 }
 
 // ── drain_notifies ───────────────────────────────────────────────────────────
@@ -213,7 +228,7 @@ async fn notify_in_flight_defers_to_pacing_timer() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn notify_on_shutdown_in_flight_sends_queue_and_breaks() {
+async fn notify_on_shutdown_in_flight_sends_queue_and_waits_for_acks() {
     // given: two packets in flight, a third in the queue, shutdown in progress
     let (_peer, addr) = peer_socket();
     let mut inner = wired(addr);
@@ -225,8 +240,8 @@ async fn notify_on_shutdown_in_flight_sends_queue_and_breaks() {
     inner.lock().unwrap().queue_for_send(third, addr);
     // when
     let flow = notify_step(&inner, &mut timers, true).await;
-    // then: the step ran at once, the whole queue went out, the loop ends
-    assert!(flow.is_break());
+    // then: the step ran at once, the whole queue went out, the loop stays until the ACKs (the old test expected a break)
+    assert!(flow.is_continue());
     assert_eq!(inner.lock().unwrap().send_queue.len(), 0);
 }
 

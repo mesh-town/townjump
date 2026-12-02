@@ -149,15 +149,30 @@ fn queue_state(inner: &Arc<Mutex<StreamInner>>) -> bool {
     guard.has_pending_send()
 }
 
-/// Pacing re-arm choice; `Break` — stop with the queue empty.
+/// Whether sent packets still wait for an ACK (lock 2).
+fn in_flight_state(inner: &Arc<Mutex<StreamInner>>) -> bool {
+    let guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+    !guard.outgoing.is_empty()
+}
+
+/// Nothing queued, lost or in flight.
+pub(super) fn drained(inner: &Arc<Mutex<StreamInner>>) -> bool {
+    !queue_state(inner) && !in_flight_state(inner)
+}
+
+/// Pacing re-arm choice; `Break` — stop with the queue empty and nothing in flight.
+/// After `Shutdown` the processor stays while sent packets (our END among them) wait for an ACK: as C, which
+/// closes the stream only when both ends are done (`udx.c` `UDX_STREAM_ALL_ENDED`, set on the ACK of our END).
+/// A dead peer ends the wait by the RTO failure path (`MAX_RTO_TIMEOUTS`).
 /// As C `udx.c:746-748`: the timer only when the pacing allowance is exhausted;
 /// a closed window is woken by an ACK (`kick_pacing`).
 pub(super) fn after_step(
     pacing_delay: Option<Duration>,
     has_more: bool,
+    in_flight: bool,
     shutting_down: bool,
 ) -> ControlFlow<(), Duration> {
-    if shutting_down && !has_more {
+    if shutting_down && !has_more && !in_flight {
         return ControlFlow::Break(());
     }
     ControlFlow::Continue(pacing_delay.unwrap_or(FAR_FUTURE))
@@ -174,7 +189,8 @@ pub(super) async fn send_step(
     step.arm_rto.into_iter().for_each(|d| timers.arm_rto(d));
     step.zwp_start.into_iter().for_each(|d| timers.arm_zwp(d));
     let has_more = queue_state(inner);
-    match after_step(step.pacing_delay, has_more, shutting_down) {
+    let in_flight = in_flight_state(inner);
+    match after_step(step.pacing_delay, has_more, in_flight, shutting_down) {
         ControlFlow::Break(()) => ControlFlow::Break(()),
         ControlFlow::Continue(d) => {
             if diag::mode().z {
@@ -246,6 +262,10 @@ pub(super) async fn notify_step(
 #[cfg(test)]
 #[path = "send_step_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "end_ack_tests.rs"]
+mod end_ack_tests;
 
 #[cfg(test)]
 #[path = "rto_failure_tests.rs"]

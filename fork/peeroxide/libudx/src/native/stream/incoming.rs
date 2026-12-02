@@ -233,6 +233,10 @@ pub(super) async fn process_incoming(
                         }
                     }
                 }
+                // The ACK that clears the last sent packet (our END) ends a processor that is shutting down.
+                if shutting_down && send_step::drained(&inner) {
+                    break;
+                }
             }
 
             Some(notify) = notify_rx.recv() => {
