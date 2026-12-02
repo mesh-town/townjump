@@ -31,5 +31,4 @@ impl Query {
 }
 
 #[cfg(test)]
-#[path = "query_values_tests.rs"]
 mod tests;
