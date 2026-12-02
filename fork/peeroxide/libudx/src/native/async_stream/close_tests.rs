@@ -115,11 +115,10 @@ async fn drain_limit_frees_queues_while_inner_is_held() {
     drop(reader);
 }
 
-/// Dropping with unsent data and a silent peer: the peer sees DESTROY, the stream is gone by `drain_limit(rto)`.
-/// Since the processor waits for ACKs of sent packets, the exit is at `drain_limit` (the DESTROY is never acked), not at once.
+/// Dropping with unsent data and a silent peer: the peer sees DESTROY and the processor exits at once; it does not wait
+/// for an ACK of the DESTROY (none comes), so the stream is gone long before `drain_limit`.
 #[tokio::test(start_paused = true)]
-async fn drop_with_unsent_ends_within_drain_limit() {
-    use super::super::close::drain_limit;
+async fn drop_with_unsent_exits_without_waiting_for_ack() {
     use crate::native::header::{FLAG_DESTROY, Header};
     // given: a stream with a raw silent peer, a write that is queued
     let runtime = UdxRuntime::new().expect("runtime");
@@ -133,15 +132,12 @@ async fn drop_with_unsent_ends_within_drain_limit() {
     let mut adapter = stream.into_async_stream();
     adapter.write_all(&[7u8; 100]).await.unwrap();
     let weak = std::sync::Arc::downgrade(&adapter.inner);
-    let limit = drain_limit(Duration::from_millis(u64::from(
-        adapter.inner.lock().unwrap().rto,
-    )));
     // when: dropped; the clock runs in 100 ms steps
     drop(adapter);
     let mut buf = [0u8; 2048];
     let mut destroy_seen = false;
     let mut gone_at = None;
-    for step in 1..=130u32 {
+    for step in 1..=30u32 {
         tokio::time::advance(Duration::from_millis(100)).await;
         for _ in 0..20 {
             tokio::task::yield_now().await;
@@ -154,12 +150,8 @@ async fn drop_with_unsent_ends_within_drain_limit() {
             break;
         }
     }
-    // then: the peer got DESTROY, the stream is gone by the limit (+ one step)
-    let gone_at = gone_at.expect("stream still alive after 13 s");
-    println!("gone at {gone_at:?}, limit {limit:?}");
+    // then: the peer got DESTROY, the stream is gone within a second (the limit is 2 s at least)
+    let gone_at = gone_at.expect("stream still alive after 3 s");
     assert!(destroy_seen, "no DESTROY on the peer");
-    assert!(
-        gone_at <= limit + Duration::from_millis(100),
-        "{gone_at:?} > {limit:?}"
-    );
+    assert!(gone_at <= Duration::from_secs(1), "{gone_at:?}");
 }

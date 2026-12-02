@@ -149,10 +149,11 @@ fn queue_state(inner: &Arc<Mutex<StreamInner>>) -> bool {
     guard.has_pending_send()
 }
 
-/// Whether sent packets still wait for an ACK (lock 2).
+/// Whether sent packets still wait for an ACK (lock 2). Not after our DESTROY is queued or sent: no ACK comes for it,
+/// and C closes a destroying stream at once (`udx.c:2819` `UDX_STREAM_DESTROYING` is in `UDX_STREAM_DEAD`).
 fn in_flight_state(inner: &Arc<Mutex<StreamInner>>) -> bool {
     let guard = inner.lock().unwrap_or_else(|e| e.into_inner());
-    !guard.outgoing.is_empty()
+    !guard.outgoing.is_empty() && !guard.destroy_sent
 }
 
 /// Nothing queued, lost or in flight.
