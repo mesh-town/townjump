@@ -99,7 +99,10 @@ async fn empty_body_chunked_is_terminator_only() {
 
 #[tokio::test]
 async fn file_body_with_length_and_chunked() {
-    let path = std::env::temp_dir().join(format!("fm-resp-{}.tmp", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "fm-resp-{}-file_body_with_length_and_chunked.tmp",
+        std::process::id()
+    ));
     let mut f = tokio::fs::File::create(&path).await.unwrap();
     f.write_all(b"0123456789").await.unwrap();
     drop(f);

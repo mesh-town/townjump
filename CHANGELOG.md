@@ -34,18 +34,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## 0.1.33
 
-- New option `--bind-iface <name|auto>` (macOS and Linux): every UDP socket is bound to one network interface, so traffic
-  bypasses a VPN tunnel device. `auto` picks the interface of the default route, ignoring tunnel devices, and the process
-  exits when that interface changes or disappears so a supervisor can restart it. Off by default; without the option
-  nothing changes.
-- Pacing follows the reference BBR: the pacing rate starts from cwnd / smoothed RTT once the stream has an RTT sample,
-  does not drop before the pipe is full, and is restored when an app-limited stream restarts sending in ProbeBW.
-- Fix: loss recovery now ends at the next sequence number to send, as in the reference; before, it ended one packet
-  early and restored the congestion window while the last sent packet was still unacknowledged.
-- Fix: a server stops a running hole punch when the connection attempt is dropped, not only after a refusal.
-- Fix (DHT): a query started while the node is suspended fails at once with `Suspended` instead of waiting forever; a
-  query cut off by suspend always reports `Suspended`; dropping a pending `listen` returns the server to idle, so the
-  next `listen` is not refused as already listening.
+- New option `--bind-iface <name|auto>` (macOS and Linux). It binds every UDP socket to one network interface. Traffic
+  then bypasses a VPN tunnel device. `auto` picks the interface of the default route and ignores tunnel devices. The
+  process exits when that interface changes or disappears. A supervisor can then restart it. The option is off by
+  default. Without the option, nothing changes.
+- Pacing follows the reference BBR. The pacing rate starts from cwnd / smoothed RTT when the stream has an RTT sample.
+  The pacing rate does not drop before the pipe is full. When an app-limited stream restarts sending in ProbeBW, the
+  pacing rate returns to its earlier value.
+- Fix: loss recovery now ends at the next sequence number to send, as in the reference. Before, it ended one packet
+  early. It then restored the congestion window while the last sent packet was still unacknowledged.
+- Fix: a server stops a running hole punch when the connection attempt is dropped. Before, it stopped the hole punch
+  only after a refusal.
+- Fix (DHT): a query that starts while the node is suspended fails at once with `Suspended`. Before, it waited
+  forever. A query that suspend cuts off always reports `Suspended`. When you drop a pending `listen`, the server
+  returns to idle. The next `listen` is then not refused as already listening.
 
 ## 0.1.27
 
