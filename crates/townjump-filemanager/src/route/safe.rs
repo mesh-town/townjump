@@ -127,6 +127,33 @@ pub(crate) async fn confined(root: &Path, full: &str) -> bool {
     }
 }
 
+/// Opens `full`, then checks the open descriptor: it must point to the same object as the path inside the root.
+/// The check runs after `open`, so a link swapped in between a path check and the open cannot pass.
+pub(crate) async fn open_confined(root: &Path, full: &str) -> Option<tokio::fs::File> {
+    let file = tokio::fs::File::open(full).await.ok()?;
+    verify(root, full, &file).await.then_some(file)
+}
+
+/// The path of the open `file`, taken from the descriptor itself, if it lies inside `root`.
+pub(crate) fn fd_path_inside(root: &Path, file: &tokio::fs::File) -> Option<PathBuf> {
+    super::same_file::path_of(file).filter(|at| at.starts_with(root))
+}
+
+/// The open `file` lives inside `root` (by its own path, so a link in a parent cannot hide it), and the canonical path of
+/// `full` is that same path.
+pub(crate) async fn verify(root: &Path, full: &str, file: &tokio::fs::File) -> bool {
+    let Ok(real) = tokio::fs::canonicalize(full).await else {
+        return false;
+    };
+    if !real.starts_with(root) {
+        return false;
+    }
+    let Some(at) = fd_path_inside(root, file) else {
+        return false;
+    };
+    at == real && super::same_file::names_open_file(file, &at).await
+}
+
 /// HTML escaping only when `on`.
 pub(crate) fn html(on: bool, s: &str) -> Cow<'_, str> {
     if on {

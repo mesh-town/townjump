@@ -4,11 +4,17 @@ use crate::opts::{Config, FilemanagerError, FilemanagerOpts, config};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::{AbortHandle, JoinHandle};
 use townjump_jsval::{JsValue, to_port};
 
 const MAX_REQUEST_SIZE: u64 = 10 * 1024 * 1024;
 const STREAM_BUFFER_SIZE: u64 = 64 * 1024;
+
+/// Most connections that `--safe-mode` serves at once. A browser keeps up to 6 connections to one host, and each
+/// connection can hold an open file. macOS gives a process 256 descriptors by default, and DHT hole punching uses
+/// part of them. 32 leaves room for several browsers and keeps the descriptors in reach.
+pub const SAFE_MAX_CONNECTIONS: usize = 32;
 
 pub struct Filemanager {
     pub(crate) cfg: Arc<Config>,
@@ -119,16 +125,49 @@ async fn bind(host: &str, port: u16) -> Result<TcpListener, String> {
 }
 
 async fn accept_loop(listener: TcpListener, cfg: Arc<Config>, conns: Arc<Mutex<Vec<AbortHandle>>>) {
+    if cfg.safe() {
+        return accept_capped(listener, cfg, conns).await;
+    }
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             continue;
         };
         let handle = tokio::spawn(serve_conn(stream, cfg.clone()));
-        let mut list = conns.lock().unwrap();
-        list.retain(|h| !h.is_finished());
-        list.push(handle.abort_handle());
+        remember(&conns, handle.abort_handle());
     }
+}
+
+/// `--safe-mode`: at most `SAFE_MAX_CONNECTIONS` connections at a time. The permit is taken before `accept`, so the
+/// extra clients wait in the kernel `listen` queue. The permit moves into the connection task and returns when the
+/// task ends or is aborted.
+async fn accept_capped(
+    listener: TcpListener,
+    cfg: Arc<Config>,
+    conns: Arc<Mutex<Vec<AbortHandle>>>,
+) {
+    let slots = Arc::new(Semaphore::new(SAFE_MAX_CONNECTIONS));
+    loop {
+        let Ok(permit) = slots.clone().acquire_owned().await else {
+            return;
+        };
+        let Ok((stream, _)) = listener.accept().await else {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            continue;
+        };
+        let cfg = cfg.clone();
+        let handle = tokio::spawn(async move {
+            let _permit = permit;
+            serve_conn(stream, cfg).await
+        });
+        remember(&conns, handle.abort_handle());
+    }
+}
+
+fn remember(conns: &Mutex<Vec<AbortHandle>>, handle: AbortHandle) {
+    let mut list = conns.lock().unwrap();
+    list.retain(|h| !h.is_finished());
+    list.push(handle);
 }
 
 pub(crate) fn listen_error(err: &std::io::Error, host: &str, port: u16) -> String {

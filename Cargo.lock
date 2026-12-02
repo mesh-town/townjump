@@ -850,8 +850,10 @@ dependencies = [
 name = "townjump-filemanager"
 version = "0.1.39"
 dependencies = [
+ "rustix",
  "tokio",
  "townjump-jsval",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

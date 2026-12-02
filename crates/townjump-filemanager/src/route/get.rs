@@ -48,17 +48,56 @@ pub(crate) async fn handle_get(
         return render_listing(cfg, full, url).await;
     }
     if meta.is_file() {
-        return serve_file(full, range, cfg.safe()).await;
+        return serve_file(full, range, cfg).await;
     }
     Outcome::Hang
 }
 
-async fn serve_file(full: &str, range: Option<&str>, safe: bool) -> Outcome {
+/// `--safe-mode`: the file is opened first and checked, and the metadata comes from the open descriptor. `None` — refused.
+async fn open_and_stat(
+    full: &str,
+    cfg: &Config,
+) -> Option<(Option<tokio::fs::File>, std::io::Result<std::fs::Metadata>)> {
+    let Some(root) = &cfg.safe_root else {
+        return Some((None, tokio::fs::metadata(full).await));
+    };
+    let file = safe::open_confined(root, full).await?;
+    let meta = file.metadata().await;
+    Some((Some(file), meta))
+}
+
+/// `None` — Node throws ERR_INVALID_CHAR.
+fn disposition_for(name: &str, len: u64, safe: bool) -> Option<String> {
+    if safe {
+        return Some(safe::disposition(name));
+    }
+    disposition_value(name, len)
+}
+
+/// The open file (already open under `--safe-mode`), moved to `start`. `None` — the request hangs.
+async fn file_at(
+    opened: Option<tokio::fs::File>,
+    full: &str,
+    start: u64,
+) -> Option<tokio::fs::File> {
+    let mut file = match opened {
+        Some(file) => file,
+        None => tokio::fs::File::open(full).await.ok()?,
+    };
+    if start > 0 && file.seek(SeekFrom::Start(start)).await.is_err() {
+        return None;
+    }
+    Some(file)
+}
+
+async fn serve_file(full: &str, range: Option<&str>, cfg: &Config) -> Outcome {
     let ext = jspath::extname(full).to_lowercase();
     let ctype = content_type(&ext);
-    let size = match tokio::fs::metadata(full).await {
-        Ok(m) => m.len(),
-        Err(_) => return plain(500, "Error reading file."),
+    let Some((opened, meta)) = open_and_stat(full, cfg).await else {
+        return plain(403, "Forbidden");
+    };
+    let Ok(size) = meta.map(|m| m.len()) else {
+        return plain(500, "Error reading file.");
     };
     let (start, len, partial) = match plan_range(range, size) {
         RangePlan::Full => (0, size, None),
@@ -66,21 +105,12 @@ async fn serve_file(full: &str, range: Option<&str>, safe: bool) -> Outcome {
         RangePlan::Unsatisfiable => return unsatisfiable(size),
         RangePlan::Crash(m) => return Outcome::Crash(m),
     };
-    let name = jspath::basename(full);
-    let disposition = if safe {
-        safe::disposition(&name)
-    } else {
-        match disposition_value(&name, len) {
-            Some(d) => d,
-            None => return Outcome::Crash(BAD_CHAR.to_owned()),
-        }
+    let Some(disposition) = disposition_for(&jspath::basename(full), len, cfg.safe()) else {
+        return Outcome::Crash(BAD_CHAR.to_owned());
     };
-    let Ok(mut file) = tokio::fs::File::open(full).await else {
+    let Some(file) = file_at(opened, full, start).await else {
         return Outcome::Hang;
     };
-    if start > 0 && file.seek(SeekFrom::Start(start)).await.is_err() {
-        return Outcome::Hang;
-    }
     let headers = file_headers(partial, size, len, ctype, disposition);
     let status = if partial.is_some() { 206 } else { 200 };
     Outcome::Reply(Response {

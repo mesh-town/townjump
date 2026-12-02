@@ -9,6 +9,7 @@ pub(crate) mod get;
 pub(crate) mod listing;
 pub(crate) mod post;
 pub(crate) mod safe;
+mod same_file;
 
 #[cfg(test)]
 #[path = "admit_tests.rs"]

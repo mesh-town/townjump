@@ -14,5 +14,16 @@ description = "The `--filemanager` web file manager (port of livefiles 1.1.0)."
 tokio = { workspace = true, features = ["fs"] }
 townjump-jsval.workspace = true
 
-[lints]
-workspace = true
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = ">=0.60, <0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+# The workspace forbids `unsafe`. Windows needs one FFI call (`GetFinalPathNameByHandleW`) in `route/same_file.rs`,
+# and `forbid` cannot be lifted for a single module. So this crate denies `unsafe` and that module allows it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+too_many_lines = "warn"

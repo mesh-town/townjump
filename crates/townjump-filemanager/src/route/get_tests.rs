@@ -43,3 +43,41 @@ fn truncated_invalid_utf8_fails() {
 fn control_char_fails() {
     assert_eq!(disposition_value("a\nb", 5), None);
 }
+
+#[cfg(unix)]
+mod safe {
+    use super::super::{Config, Outcome, serve_file};
+    use crate::http::response::Body;
+    use townjump_jsval::JsValue;
+
+    /// `--safe-mode`: `serve_file` itself refuses a link that leaves the root (the early check of `handle_get` is not run).
+    #[tokio::test]
+    async fn serve_file_refuses_a_link_out_of_the_root_in_safe_mode() {
+        let base = std::env::temp_dir().join(format!("hs-serve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (root, out) = (base.join("root"), base.join("out"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("s.txt"), "S").unwrap();
+        std::os::unix::fs::symlink(out.join("s.txt"), root.join("peek")).unwrap();
+        let canon = std::fs::canonicalize(&root).unwrap();
+        let cfg = Config {
+            root: root.to_string_lossy().into_owned(),
+            admin: false,
+            username: JsValue::String("admin".into()),
+            password: JsValue::String("admin".into()),
+            host: JsValue::String("127.0.0.1".into()),
+            port: JsValue::Number(0.0),
+            on_fatal: None,
+            safe_root: Some(canon),
+            win_rules: false,
+        };
+        let got = serve_file(&root.join("peek").to_string_lossy(), None, &cfg).await;
+        let _ = std::fs::remove_dir_all(&base);
+        let Outcome::Reply(r) = got else {
+            panic!("not Reply")
+        };
+        assert_eq!(r.status, 403);
+        assert!(matches!(&r.body, Body::Bytes(b) if b == b"Forbidden"));
+    }
+}

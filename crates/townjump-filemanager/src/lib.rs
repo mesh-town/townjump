@@ -9,4 +9,4 @@ mod route;
 mod server;
 
 pub use opts::{FatalHook, FilemanagerError, FilemanagerOpts};
-pub use server::{Filemanager, FilemanagerInfo};
+pub use server::{Filemanager, FilemanagerInfo, SAFE_MAX_CONNECTIONS};

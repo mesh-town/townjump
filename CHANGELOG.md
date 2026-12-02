@@ -3,6 +3,15 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.40
+
+- `--filemanager --safe-mode`: the server accepts a maximum of 32 connections at the same time. Other clients wait in
+  the queue of the operating system until a connection closes. Without `--safe-mode`, there is no limit.
+- `--filemanager --safe-mode`: the server opens a file first and then examines the open file. It sends the file only if
+  the open file is in the root folder and is the file that the request names. Before, a link could replace the file
+  between the check and the open, and the server could send a file from outside the root. Without `--safe-mode`, the
+  behavior does not change.
+
 ## 0.1.36
 
 - New field `StreamLimits.recv_window_auto`: each stream selects its receive window. The window starts at 64 KiB. Then

@@ -72,20 +72,18 @@ fn html_cases() {
     assert_eq!(html(true, "\"><"), "&quot;&gt;&lt;");
 }
 
-#[cfg(unix)]
-mod fs {
-    use super::super::*;
-    use std::os::unix::fs::symlink;
+#[cfg(any(unix, windows))]
+mod common {
     use std::path::PathBuf;
 
-    struct Dirs(PathBuf);
+    pub struct Dirs(PathBuf);
     impl Drop for Dirs {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    fn setup(tag: &str) -> (Dirs, PathBuf, PathBuf) {
+    pub fn setup(tag: &str) -> (Dirs, PathBuf, PathBuf) {
         let base = std::env::temp_dir().join(format!("hs-safe-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
@@ -98,9 +96,67 @@ mod fs {
         (Dirs(base), root, out)
     }
 
-    fn s(p: &std::path::Path) -> String {
+    pub fn s(p: &std::path::Path) -> String {
         p.to_string_lossy().into_owned()
     }
+}
+
+/// Tests without links: they run on unix and on Windows.
+#[cfg(any(unix, windows))]
+mod open {
+    use super::super::*;
+    use super::common::{s, setup};
+
+    #[tokio::test]
+    async fn open_confined_opens_a_file_inside_the_root() {
+        use tokio::io::AsyncReadExt;
+        let (_g, root, _out) = setup("open-in");
+        let mut file = open_confined(&root, &s(&root.join("f.txt"))).await.unwrap();
+        let mut text = String::new();
+        file.read_to_string(&mut text).await.unwrap();
+        assert_eq!(text, "x");
+    }
+
+    #[tokio::test]
+    async fn verify_accepts_the_unchanged_path() {
+        let (_g, root, _out) = setup("verify-ok");
+        let path = s(&root.join("f.txt"));
+        let file = tokio::fs::File::open(&path).await.unwrap();
+        assert!(verify(&root, &path, &file).await);
+    }
+
+    #[tokio::test]
+    async fn verify_refuses_another_file_swapped_in_inside_the_root() {
+        let (_g, root, _out) = setup("verify-file");
+        std::fs::write(root.join("other.txt"), "y").unwrap();
+        let path = s(&root.join("f.txt"));
+        let file = tokio::fs::File::open(&path).await.unwrap();
+        std::fs::rename(root.join("other.txt"), &path).unwrap();
+        assert!(!verify(&root, &path, &file).await);
+    }
+
+    #[tokio::test]
+    async fn verify_refuses_a_file_moved_out_after_open() {
+        let (_g, root, out) = setup("verify-out");
+        let path = s(&root.join("f.txt"));
+        let file = tokio::fs::File::open(&path).await.unwrap();
+        std::fs::rename(&path, out.join("moved.txt")).unwrap();
+        assert!(!verify(&root, &path, &file).await);
+    }
+
+    #[tokio::test]
+    async fn fd_path_accepts_a_file_in_the_root() {
+        let (_g, root, _out) = setup("fd-in");
+        let file = tokio::fs::File::open(root.join("f.txt")).await.unwrap();
+        assert!(fd_path_inside(&root, &file).is_some());
+    }
+}
+
+#[cfg(unix)]
+mod fs {
+    use super::super::*;
+    use super::common::{s, setup};
+    use std::os::unix::fs::symlink;
 
     #[tokio::test]
     async fn confined_cases() {
@@ -155,5 +211,41 @@ mod fs {
         let e = create_new(&s(&root.join("dang"))).await.unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert!(!out.join("new.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn open_confined_refuses_a_link_out_of_the_root() {
+        let (_g, root, out) = setup("open-out");
+        symlink(out.join("s.txt"), root.join("peek")).unwrap();
+        assert!(open_confined(&root, &s(&root.join("peek"))).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn verify_refuses_a_link_swapped_in_after_open() {
+        let (_g, root, out) = setup("verify-link");
+        let path = s(&root.join("f.txt"));
+        let file = tokio::fs::File::open(&path).await.unwrap();
+        std::fs::rename(&path, root.join("moved.txt")).unwrap();
+        symlink(out.join("s.txt"), &path).unwrap();
+        assert!(!verify(&root, &path, &file).await);
+    }
+
+    #[tokio::test]
+    async fn fd_path_refuses_a_file_reached_through_a_linked_parent() {
+        let (_g, root, out) = setup("fd-link");
+        symlink(&out, root.join("dl")).unwrap();
+        let file = tokio::fs::File::open(root.join("dl/s.txt")).await.unwrap();
+        assert!(fd_path_inside(&root, &file).is_none());
+    }
+
+    /// A hard link hides the path: the canonical path is inside the root, but the descriptor lives outside.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn verify_refuses_a_descriptor_opened_through_a_linked_parent() {
+        let (_g, root, out) = setup("verify-parent");
+        std::fs::hard_link(out.join("s.txt"), root.join("h.txt")).unwrap();
+        symlink(&out, root.join("dl")).unwrap();
+        let file = tokio::fs::File::open(root.join("dl/s.txt")).await.unwrap();
+        assert!(!verify(&root, &s(&root.join("h.txt")), &file).await);
     }
 }
