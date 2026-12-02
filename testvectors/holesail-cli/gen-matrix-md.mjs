@@ -33,19 +33,20 @@ const gname = (id) => groups.find(([p]) => id.startsWith(p))?.[1] ?? 'Other'
 const order = [...new Set(groups.map((g) => g[1]))]
 let md = `# Behavior matrix of the holesail 2.4.4 CLI: arguments, output, exit code, side effect
 
-Captured by running the real \`holesail\` 2.4.4 (\`node src/bin/holesail.mjs\`) with the network replaced: the preloader \`node -r testvectors/holesail-cli/mock-dht.cjs\` swaps \`hyperdht\` for a stub that writes calls to a trace and opens no sockets. So the "side effect" is the exact calls of the DHT layer (which arguments \`createServer\`, \`mutablePut\`, \`mutableGet\` received), not network activity. The random 32 bytes are replaced with \`000102…1f\`, hence the identical keys in different rows. How to read:
+Captured by running the real \`holesail\` 2.4.4 (\`node src/bin/holesail.mjs\`) with the network replaced: the preloader \`node -r testvectors/holesail-cli/mock-dht.cjs\` swaps \`hyperdht\` for a stub that writes calls to a trace and opens no sockets. So the "side effect" is the exact calls of the DHT layer (which arguments \`createServer\`, \`mutablePut\`, \`mutableGet\` received), not network activity. The random 32 bytes are replaced with \`000102…1f\`, so different rows share the same keys. How to read the tables:
 
-- Output is stdout only, ANSI colors, the banner frame and the QR are cut out; \`⏎\` is a line feed; \`<ts>\` is an ISO timestamp; hashes are shortened to 8 characters and \`…\`. The exact bytes (colors, frame, QR) are in \`testvectors/holesail-cli/cli-matrix.json\`, field \`stdout\`.
-- "Code": a number — the process exited by itself; "runs" — the process stayed alive (the banner is printed), on SIGINT it dies from the signal (the JS version has no handler, shell exit code 130); for the filemanager \`graceful-goodbye\` catches SIGINT and exits with code 130 after \`dht.destroy\`.
+- Only stdout is shown, with ANSI colors, the banner frame and the QR code stripped; \`⏎\` is a line feed; \`<ts>\` is an ISO timestamp; hashes are shortened to 8 characters and \`…\`. The exact bytes (colors, frame, QR) are in \`testvectors/holesail-cli/cli-matrix.json\`, field \`stdout\`.
+- "Code": a number — the process exited on its own; "runs" — the process stayed alive (the banner is printed), on SIGINT it dies from the signal (the JS version has no handler, shell exit code 130); for the filemanager \`graceful-goodbye\` catches SIGINT and exits with code 130 after \`dht.destroy\`.
 - The rows \`live-fake-conn\`, \`conn-record-*\`, \`lookup-found-*\`, \`lookup-badjson\`, \`lookup-empty-obj\` run with a DHT record substituted (\`MOCK_RECORD\`, the "condition" field).
-- The network parts (real listen, real connect, data transfer) are not verified in the matrix — for the results of the end-to-end probe see the section about the end-to-end probe in [README.md](README.md). The matrix is suitable for CLI parity tests: output, codes, DHT calls.
+- The network parts (real listen, real connect, data transfer) are not covered by the matrix — see the section "Not verified by running" in [README.md](README.md). The matrix is suitable for CLI parity tests: output, codes, DHT calls.
 
 `
+const notes = { Filemanager: `Port deviation: \`help-filemanager\` — the \`--safe-mode\` line (\`townjump::cli::help::SAFE_MODE_LINE\`), compared via \`with_port_lines\`; the JSON and golden files are JS output without edits.` }
 const cur = new Set()
 const secs = {}
 for (const c of d) (secs[gname(c.id)] ??= []).push(c)
 for (const g of order) {
-  md += `\n## ${g}\n\n| id | arguments | condition | code | stdout | stderr | DHT calls |\n|---|---|---|---|---|---|---|\n`
+  md += `\n## ${g}\n\n${notes[g] ? notes[g] + '\n\n' : ''}| id | arguments | condition | code | stdout | stderr | DHT calls |\n|---|---|---|---|---|---|---|\n`
   for (const c of secs[g] ?? []) {
     const code = c.running ? `runs; SIGINT → ${c.afterSigint.signal ? 'signal ' + c.afterSigint.signal : 'code ' + c.afterSigint.code}` : `${c.exit.code}`
     const args = c.args.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a || '""')).join(' ')
