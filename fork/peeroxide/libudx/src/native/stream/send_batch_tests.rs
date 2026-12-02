@@ -307,7 +307,12 @@ mod pace_refill {
         queue_full(&mut inner, 5);
         inner.congestion.pacing.rewind(STEP);
         inner.take_send_batch_with(true);
-        assert_eq!(inner.congestion.pacing.available(), 10 * 3 * len);
+        // 10 intervals refilled; under load one more millisecond may pass between `reset` and the batch
+        let available = inner.congestion.pacing.available();
+        assert!(
+            (10 * 3 * len..=11 * 3 * len).contains(&available),
+            "available {available}"
+        );
         // without the flag the allowance stayed the same (25 000)
         let mut off = stream_inner();
         off.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)

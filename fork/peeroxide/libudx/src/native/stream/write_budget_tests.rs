@@ -316,6 +316,19 @@ mod writable {
         ended.ended = true;
         same_refusal(&mut ended);
     }
+
+    #[tokio::test]
+    async fn check_writable_rejects_after_terminate_with_firewall_hook() {
+        let mut inner = stream_inner();
+        inner.udp = Some(Arc::new(
+            tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+        ));
+        inner.firewall_hook = Some(Box::new(|_, _, _| true));
+        // before the connection a stream with a hook accepts writes
+        assert!(inner.check_writable().is_ok());
+        inner.terminate();
+        assert!(inner.check_writable().is_err());
+    }
 }
 
 #[test]

@@ -8,7 +8,7 @@ impl StreamInner {
 
     /// Write rejections: not connected, already closed for writing, no socket.
     pub(crate) fn check_writable(&self) -> Result<()> {
-        if !self.connected && self.firewall_hook.is_none() {
+        if !self.connected && (self.firewall_hook.is_none() || *self.closed.borrow()) {
             return Err(UdxError::Io(std::io::Error::other("stream not connected")));
         }
         if self.ended {
