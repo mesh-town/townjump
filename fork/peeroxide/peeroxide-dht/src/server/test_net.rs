@@ -336,6 +336,28 @@ pub(super) async fn raw_handshake_via(
         .ok()
 }
 
+/// As [`raw_handshake`] but keeps the transport outcome: `Err` = no reply (timeout, error), `Ok` = a
+/// REPLY, even an empty one. `raw_handshake` maps all of these to `None`.
+pub(super) async fn raw_handshake_outcome(
+    client: &Node,
+    server_pk: [u8; 32],
+    noise: &[u8],
+    to: &Ipv4Peer,
+    timeout_ms: u64,
+) -> Result<crate::rpc::ResponseData, crate::rpc::DhtError> {
+    let value =
+        Router::encode_client_handshake(noise.to_vec(), None, None).expect("encode handshake");
+    let params = UserRequestParams {
+        command: PEER_HANDSHAKE,
+        target: Some(hash(&server_pk)),
+        value: Some(value),
+        timeout_ms: Some(timeout_ms),
+        retries: Some(0),
+        ..UserRequestParams::default()
+    };
+    client.handle.dht().request(params, &to.host, to.port).await
+}
+
 /// Echo server: writes back everything it reads until the peer shuts down.
 pub(super) async fn echo(mut conn: PeerConnection) {
     while let Ok(Some(data)) = conn.stream.read().await {

@@ -16,7 +16,7 @@ use crate::messages::Ipv4Peer;
 use crate::router::HandshakeResult;
 use crate::server::test_net::{
     Cluster, Node, Served, cluster, hello, key, node, primary_port, raw_handshake,
-    raw_handshake_via, serve, within,
+    raw_handshake_outcome, raw_handshake_via, serve, within,
 };
 use crate::server::{Firewall, ServerOpts};
 
@@ -91,6 +91,39 @@ async fn firewall_called_once_per_repeated_handshake() {
         let (first, second) = (first.expect("first reply"), second.expect("second reply"));
         assert_eq!(first.noise, second.noise, "a repeat gets the stored reply");
         assert_eq!(calls.load(Ordering::SeqCst), 1, "firewall called once");
+    })
+    .await;
+}
+
+/// The server's firewall hook refuses the handshake: no REPLY at all (as in JS), so the
+/// client request ends by timeout, not with an empty answer. An accepting hook answers.
+#[tokio::test]
+async fn firewall_refusal_sends_no_reply() {
+    within(async {
+        let cl = cluster(3).await;
+        let refuse: Firewall = Arc::new(|_| true);
+        let _server = server_on(&cl, false, ServerOpts::default().with_firewall(refuse)).await;
+        let client = node(&cl, false).await;
+        let server_pk = key(1).public_key;
+        let (_nw, noise) = hello(&key(2), server_pk, FIREWALL_UNKNOWN, Some(7));
+        let refused = raw_handshake_outcome(&client, server_pk, &noise, &cl.addrs[0], 1500).await;
+        assert!(refused.is_err(), "no reply expected, got {refused:?}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn firewall_acceptance_sends_a_reply() {
+    within(async {
+        let cl = cluster(3).await;
+        let (opts, _calls) = counting_opts();
+        let _server = server_on(&cl, false, opts).await;
+        let client = node(&cl, false).await;
+        let server_pk = key(1).public_key;
+        let (_nw, noise) = hello(&key(2), server_pk, FIREWALL_UNKNOWN, Some(7));
+        let accepted = raw_handshake_outcome(&client, server_pk, &noise, &cl.addrs[0], 1500).await;
+        let reply = accepted.expect("an accepting server answers");
+        assert!(reply.value.is_some(), "the reply carries the handshake");
     })
     .await;
 }

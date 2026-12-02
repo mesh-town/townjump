@@ -8,13 +8,19 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
 
 use crate::hyperdht::config::HyperDhtConfig;
+use crate::hyperdht::connect_fast_open::add_probe_sample;
 use crate::hyperdht::connection::ConnectResult;
 use crate::hyperdht::handle::HyperDhtHandle;
 use crate::hyperdht::types::HyperDhtError;
-use crate::hyperdht_messages::{FIREWALL_CONSISTENT, HolepunchInfo, NoisePayload};
-use crate::messages::Ipv4Peer;
+use crate::hyperdht_messages::{
+    ERROR_ABORTED, ERROR_NONE, FIREWALL_CONSISTENT, HolepunchInfo, HolepunchMessage,
+    HolepunchPayload, MODE_REPLY, NoisePayload,
+};
+use crate::messages::{Ipv4Peer, Message, Response};
 use crate::noise_wrap::NoiseWrapResult;
 use crate::rpc::DhtConfig;
+use crate::rpc::ResponseData;
+use crate::secure_payload::SecurePayload;
 
 type Rounds = JoinHandle<Result<ConnectResult, HyperDhtError>>;
 
@@ -29,6 +35,11 @@ struct Harness {
 
 /// Node without bootstrap, a black hole in its table, and a bare socket standing in for the relay.
 async fn harness() -> Harness {
+    harness_with(true).await
+}
+
+/// As [`harness`]; `seed_hole = false` leaves the routing table empty: sampling ends at once.
+async fn harness_with(seed_hole: bool) -> Harness {
     let runtime = Arc::new(UdxRuntime::new().expect("runtime"));
     let cfg = HyperDhtConfig {
         dht: DhtConfig {
@@ -48,16 +59,18 @@ async fn harness() -> Harness {
     let hole = tokio::net::UdpSocket::bind("127.0.0.1:0")
         .await
         .expect("hole");
-    handle.dht.insert_node_for_test(crate::routing_table::Node {
-        id: rand::random(),
-        host: "127.0.0.1".to_string(),
-        port: hole.local_addr().unwrap().port(),
-        token: None,
-        added_tick: 0,
-        seen_tick: 0,
-        pinged_tick: 0,
-        down_hints: 0,
-    });
+    if seed_hole {
+        handle.dht.insert_node_for_test(crate::routing_table::Node {
+            id: rand::random(),
+            host: "127.0.0.1".to_string(),
+            port: hole.local_addr().unwrap().port(),
+            token: None,
+            added_tick: 0,
+            seen_tick: 0,
+            pinged_tick: 0,
+            down_hints: 0,
+        });
+    }
 
     // Bare socket stands in for the relay: a pool socket would drop requests.
     let relay_sock = runtime.create_socket().await.expect("socket");
@@ -195,4 +208,143 @@ async fn the_cancelled_probe_request_is_not_retried() {
     let _ = h.handle.dht.destroy().await;
     drop(h.hole);
     assert!(!retried, "request was repeated after Connected");
+}
+
+/// One scripted reply of the relay: the holepunch payload is encrypted as the server would do it.
+fn relay_reply(request: &Datagram, final_error: u64) -> Option<Vec<u8>> {
+    let Ok(Message::Request(req)) = crate::messages::decode_message(&request.data) else {
+        return None;
+    };
+    let msg =
+        crate::hyperdht_messages::decode_holepunch_msg_from_bytes(req.value.as_deref()?).ok()?;
+    let sp = SecurePayload::new(nw_result().holepunch_secret);
+    let asked = sp.decrypt(&msg.payload).ok()?;
+    let reply = HolepunchPayload {
+        error: if asked.punching {
+            final_error
+        } else {
+            ERROR_NONE
+        },
+        firewall: FIREWALL_CONSISTENT,
+        round: asked.round,
+        connected: false,
+        punching: false,
+        addresses: Some(vec![Ipv4Peer {
+            host: "127.0.0.1".into(),
+            port: 9,
+        }]),
+        remote_address: None,
+        token: Some([3; 32]),
+        remote_token: asked.token,
+    };
+    let value = crate::hyperdht_messages::encode_holepunch_msg_to_bytes(&HolepunchMessage {
+        mode: MODE_REPLY,
+        id: msg.id,
+        payload: sp.encrypt(&reply).ok()?,
+        peer_address: None,
+    })
+    .ok()?;
+    crate::messages::encode_response_to_bytes(&Response {
+        tid: req.tid,
+        to: Ipv4Peer {
+            host: request.addr.ip().to_string(),
+            port: request.addr.port(),
+        },
+        id: None,
+        token: None,
+        closer_nodes: vec![],
+        error: 0,
+        value: Some(value),
+    })
+    .ok()
+}
+
+/// The relay answers every probe with a verified, consistent reply and the final request with `final_error`.
+fn run_scripted_relay(h: &mut Harness, final_error: u64) -> JoinHandle<()> {
+    let mut rx = std::mem::replace(&mut h.relay_rx, tokio::sync::mpsc::unbounded_channel().1);
+    let sock = h.relay_sock.clone();
+    tokio::spawn(async move {
+        while let Some(d) = rx.recv().await {
+            if d.data.len() > 1
+                && let Some(bytes) = relay_reply(&d, final_error)
+            {
+                let _ = sock.send_to(&bytes, d.addr);
+            }
+        }
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn holepunch_final_aborted_reply_gives_holepunch_aborted() {
+    let mut h = harness_with(false).await;
+    let relay_task = run_scripted_relay(&mut h, ERROR_ABORTED);
+    let started = std::time::Instant::now();
+    let result = tokio::time::timeout(Duration::from_secs(5), start_rounds(&h))
+        .await
+        .expect("rounds end within 5 s")
+        .expect("task");
+    let elapsed = started.elapsed();
+    relay_task.abort();
+    let _ = h.handle.dht.destroy().await;
+    drop(h.hole);
+
+    assert!(
+        matches!(result, Err(HyperDhtError::HolepunchAborted)),
+        "got {:?}",
+        result.map(|_| ())
+    );
+    assert!(elapsed < Duration::from_secs(1), "took {elapsed:?}");
+}
+
+/// The probe reply feeds NAT with `to` (our address as the relay saw it), not with the server's `peer_address`.
+#[test]
+fn holepunch_records_to_in_samples_full_when_it_differs_from_peer_address() {
+    let relay = Ipv4Peer {
+        host: "10.0.0.1".into(),
+        port: 1,
+    };
+    let server_addr = Ipv4Peer {
+        host: "203.0.113.9".into(),
+        port: 7000,
+    };
+    let seen_as = Ipv4Peer {
+        host: "198.51.100.5".into(),
+        port: 4000,
+    };
+    let reply = crate::hyperdht_messages::encode_holepunch_msg_to_bytes(&HolepunchMessage {
+        mode: MODE_REPLY,
+        id: 1,
+        payload: vec![0],
+        peer_address: Some(server_addr.clone()),
+    })
+    .unwrap();
+    let verified = crate::router::Router::new()
+        .validate_holepunch_reply(&reply, &relay, &relay, &relay)
+        .unwrap();
+    assert_eq!(verified.peer_address, server_addr);
+
+    let resp = ResponseData {
+        from: relay.clone(),
+        id: None,
+        token: None,
+        closer_nodes: vec![],
+        error: 0,
+        value: None,
+        rtt: Duration::from_millis(1),
+        to: Some(seen_as.clone()),
+    };
+    let mut nat = crate::nat::Nat::new(true);
+    add_probe_sample(&mut nat, &resp);
+    // two more relays report the same `to`: three equal full samples make the NAT consistent
+    for port in [2, 3] {
+        nat.add(
+            &seen_as,
+            &Ipv4Peer {
+                host: "10.0.0.1".into(),
+                port,
+            },
+        );
+    }
+    assert_eq!(nat.firewall, FIREWALL_CONSISTENT);
+    assert_eq!(nat.addresses, Some(vec![seen_as]));
 }
