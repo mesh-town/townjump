@@ -61,10 +61,11 @@ impl StreamInner {
         let adv = self.advertised_window();
         let unread = self.unread;
         let ooo = self.recv_buf_bytes;
-        let pressed = self
-            .auto
-            .as_mut()
-            .and_then(|a| a.pressure_grow(bytes, unread, ooo, max, cap));
+        let holders = self.budget.as_ref().map_or(0, |s| s.budget().holders());
+        let pressed = self.auto.as_mut().and_then(|a| {
+            a.holders = holders;
+            a.pressure_grow(bytes, unread, ooo, max, cap, now)
+        });
         let max = pressed.unwrap_or(max);
         if let Some(p) = pressed {
             self.recv_rwnd_max = p;
@@ -178,6 +179,7 @@ impl StreamInner {
         match (k, self.auto.is_some()) {
             (Some(k), false) => {
                 let mut auto = recv_auto::Auto::new(k);
+                auto.set_gate_from_env();
                 if token.is_none() {
                     auto.pressure = true;
                     log_field_rule(k);
@@ -211,7 +213,7 @@ impl StreamInner {
         let released = before - self.unread;
         self.share_sub(released);
         if let Some(auto) = self.auto.as_mut() {
-            auto.note_taken(released);
+            auto.note_taken(released, Instant::now());
             // Lower the maximum by half of what the reader took: the advertised edge still moves forward.
             if let Some(to) = auto.shrink_to.filter(|&to| self.recv_rwnd_max > to) {
                 self.recv_rwnd_max = to.max(self.recv_rwnd_max - (released / 2) as u32);

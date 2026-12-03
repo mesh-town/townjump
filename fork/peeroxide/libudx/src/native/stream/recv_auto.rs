@@ -3,6 +3,7 @@
 //! `set_recv_window_max`. It goes down only behind a slow reader (see `shrink_target`), and only as the reader takes
 //! bytes (`Auto::shrink_to`, applied in `release_read`). The state and the step are pure: no socket, no clock inside (time comes in
 //! as an argument). `grow_target` is the single place that decides "grow or not, and to how much".
+use super::recv_taken::TakenMeter;
 use std::time::{Duration, Instant};
 
 /// Bytes counted `max / 8` ahead of the mark: spare for packets the sender wrote off as lost.
@@ -57,7 +58,22 @@ pub(super) struct Auto {
     since_growth: u64,
     /// Growths by pressure over the stream's life.
     pub(super) pressure_grows: u64,
+    /// Growths by pressure the gate refused over the stream's life.
+    pub(super) pressure_denied: u64,
+    /// Seconds of reader rate that limit growth by pressure above `PRESSURE_FREE` (0 = no gate, token `rwg0`).
+    pub(super) gate_secs: u32,
+    /// The gate acts only while the reader took less than this many KiB over the last four seconds (0 = always, the default; token `rwtK` sets K).
+    pub(super) gate_fast_kib: u32,
+    /// Pool in KiB of the crowd rule (0 = off, token `rwc0`): the gate limit is at least the pool divided by `holders`.
+    pub(super) gate_pool_kib: u32,
+    /// Streams that hold bytes of the node's budget, set by `auto_data` before each decision (0 = no budget).
+    pub(super) holders: usize,
+    /// What the reader took over the last four seconds.
+    taken: TakenMeter,
 }
+
+/// Growth by pressure is free up to this window; above it the window follows what the reader took in the last 4 s (`gate_secs` = 4 by default).
+const PRESSURE_FREE: u64 = 262_144;
 
 /// The window a slow reader needs, or `None` to keep the current one. `taken` is the sum of the reader's takes over the
 /// streak, `taken_max` the largest take of one epoch, `rtt` and `span` the RTT estimate and the streak's length.
@@ -107,13 +123,27 @@ impl Auto {
             pressure: false,
             since_growth: 0,
             pressure_grows: 0,
+            pressure_denied: 0,
+            gate_secs: super::fix::GATE_SECS_DEFAULT,
+            gate_fast_kib: 0, // the bare rule has no threshold; `init.rs` sets `fix::rwt_kib()`
+            gate_pool_kib: 0, // the bare rule has no pool; `set_gate_from_env` sets `fix::rwc_kib()`
+            holders: 0,
+            taken: TakenMeter::default(),
         }
     }
 
-    /// Pressure growth, run before the epoch check on every first-time DATA of `bytes`. `unread` is the in-order
-    /// unread count, `ooo` the out-of-order bytes. The window doubles (up to `cap`) when all three hold: more than
-    /// half of it is occupied, the reader keeps up (`unread < max / 4`), and at least `max / 4` new bytes came in
-    /// since the last growth. RTT and epoch do not matter.
+    /// Sets the gate defaults from the environment (`rwg`, `rwt`, `rwc`); one place for every path that creates the rule.
+    pub(super) fn set_gate_from_env(&mut self) {
+        self.gate_secs = super::fix::rwg_secs();
+        self.gate_fast_kib = super::fix::rwt_kib();
+        self.gate_pool_kib = super::fix::rwc_kib();
+    }
+
+    /// Pressure growth, run before the epoch check on every first-time DATA of `bytes` (`unread` in order, `ooo` out of
+    /// order). The window doubles (up to `cap`) when more than half of it is occupied, the reader keeps up
+    /// (`unread < max / 4`) and `max / 4` new bytes came in since the last growth; RTT and epoch do not matter. With the
+    /// gate on, the new window is also at most `max(256 KiB, gate_secs * taken in 4 s / 4, pool / holders)`, but only
+    /// while that take is below `gate_fast_kib`; a refusal counts in `pressure_denied` and restarts the byte count.
     pub(super) fn pressure_grow(
         &mut self,
         bytes: usize,
@@ -121,6 +151,7 @@ impl Auto {
         ooo: usize,
         max: u32,
         cap: u32,
+        now: Instant,
     ) -> Option<u32> {
         self.since_growth += bytes as u64;
         if !self.pressure {
@@ -131,18 +162,32 @@ impl Auto {
         if busy <= max / 2 || unread >= max / 4 || self.since_growth < max / 4 {
             return None;
         }
-        let new = (max * 2).min(u64::from(cap)) as u32;
-        if u64::from(new) <= max {
+        let mut new = (max * 2).min(u64::from(cap));
+        if new <= max {
+            // The cap or the budget holds the window, not the gate: no denial.
             return None;
         }
+        let sum = self.taken.sum(now);
+        if self.gate_secs > 0 && (self.gate_fast_kib == 0 || sum < u64::from(self.gate_fast_kib) * 1024) {
+            let share = u64::from(self.gate_pool_kib) * 1024 / self.holders.max(1) as u64 * u64::from(self.holders > 0);
+            let limit = PRESSURE_FREE.max(u64::from(self.gate_secs) * sum / 4).max(share);
+            new = new.min(limit);
+            if new <= max {
+                self.pressure_denied += 1;
+                self.since_growth = 0;
+                return None;
+            }
+        }
+        let new = new as u32;
         self.since_growth = 0;
         self.pressure_grows += 1;
         Some(new)
     }
 
     /// The reader took `n` bytes.
-    pub(super) fn note_taken(&mut self, n: usize) {
+    pub(super) fn note_taken(&mut self, n: usize, now: Instant) {
         self.epoch_taken += n as u64;
+        self.taken.add(n, now);
     }
 
     /// `bytes` of DATA arrived for the first time; `unread` is the in-order unread count, `adv` and `max` are the
@@ -232,6 +277,18 @@ impl Auto {
     }
 }
 
+#[cfg(test)]
+#[path = "recv_gate_tests.rs"]
+mod gate_tests;
+#[cfg(test)]
+#[path = "recv_gate_secs_tests.rs"]
+mod gate_secs_tests;
+#[cfg(test)]
+#[path = "recv_gate_fast_tests.rs"]
+mod gate_fast_tests;
+#[cfg(test)]
+#[path = "recv_gate_pool_tests.rs"]
+mod gate_pool_tests;
 #[cfg(test)]
 #[path = "recv_pressure_tests.rs"]
 mod pressure_tests;

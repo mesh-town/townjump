@@ -3,6 +3,16 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.41
+
+- Receive window with `recv_window_auto`: growth by pressure above 256 KiB is limited to four seconds of the reader's
+  speed. Token `rwg0` in `UDX_FIX` returns the old rule.
+- The limit of the same gate is at least 8 MiB divided by the number of streams that hold bytes of the node's receive
+  budget. Thus a single stream is free of the gate. Token `rwcK` in `UDX_FIX` sets this pool in KiB; `rwc0` turns the
+  rule off.
+- Token `rwtK` in `UDX_FIX` frees from the gate a reader that took K KiB or more in the last four seconds. By default,
+  there is no such threshold.
+
 ## 0.1.40
 
 - `--filemanager --safe-mode`: the server accepts a maximum of 32 connections at the same time. Other clients wait in

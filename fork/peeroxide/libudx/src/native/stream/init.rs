@@ -1,17 +1,21 @@
 //! `StreamInner` constructor: the stream's initial state (shared by UdxStream::new and tests).
 use super::*;
 
+/// The automatic window of a stream built under the `rwa` token, with the gate settings from the environment.
+pub(super) fn lab_rule(k: u32) -> recv_auto::Auto {
+    let mut a = recv_auto::Auto::new(k);
+    a.pressure = fix::rwp_on();
+    a.set_gate_from_env();
+    a
+}
+
 impl StreamInner {
     /// A fresh stream: not connected, window `DEFAULT_RWND`, rto `INITIAL_RTO_MS`.
     pub(super) fn new(
         read_tx: mpsc::UnboundedSender<StreamEvent>,
         close_tx: Option<oneshot::Sender<()>>,
     ) -> Self {
-        let auto = fix::rwa_k().map(|k| {
-            let mut a = recv_auto::Auto::new(k);
-            a.pressure = fix::rwp_on();
-            a
-        });
+        let auto = fix::rwa_k().map(lab_rule);
         Self {
             remote_id: 0,
             remote_addr: None,

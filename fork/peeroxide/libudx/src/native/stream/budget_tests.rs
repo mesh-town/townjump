@@ -263,3 +263,18 @@ fn window_update_after_other_stream_released() {
         "the peer still holds 0, the window is 232 KiB"
     );
 }
+
+#[test]
+fn budget_clamp_is_not_a_gate_denial() {
+    // At 3/4 of the budget the cap equals the maximum: the budget holds the window, not the gate.
+    let (mut inner, budget) = with_budget(2048 * KIB);
+    budget.add(1600 * KIB);
+    pressured(&mut inner);
+    inner.recv_rwnd_max = 512 * KIB as u32;
+    for seq in [5, 7, 9] {
+        data(&mut inner, seq, 100 * KIB);
+    }
+    let auto = inner.auto.as_ref().expect("auto");
+    assert_eq!(auto.pressure_denied, 0);
+    assert_eq!(inner.recv_rwnd_max, 512 * KIB as u32);
+}

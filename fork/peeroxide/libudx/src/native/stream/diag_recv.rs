@@ -32,6 +32,8 @@ pub(in crate::native::stream) struct RecvView {
     pub(in crate::native::stream) tkmax: u64,
     /// Growths by pressure since the stream start (the line prints the second's share).
     pub(in crate::native::stream) pressure_grows: u64,
+    /// Growths by pressure the gate refused since the stream start (the line prints the second's share).
+    pub(in crate::native::stream) pressure_denied: u64,
     /// Shrink target, 0 — none.
     pub(in crate::native::stream) shrto: u32,
 }
@@ -65,6 +67,7 @@ pub(in crate::native::stream) struct Zr {
     ep_base: u64,
     grow_base: u64,
     pg_base: u64,
+    pgd_base: u64,
 }
 
 impl Zr {
@@ -158,6 +161,7 @@ impl Zr {
         self.ep_base = v.epochs;
         self.grow_base = v.grows;
         self.pg_base = v.pressure_grows;
+        self.pgd_base = v.pressure_denied;
     }
 
     /// The `ZR` line (`t` is ms since the first call; `rw_min_us=-1` means no window time measured yet); second counters are reset.
@@ -166,7 +170,7 @@ impl Zr {
         let ooo_max = self.ooo_max.max(v.ooo);
         let rd = v.delivered.saturating_sub(self.rd_base);
         let line = format!(
-            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={} pg={}{}",
+            "ZR t={t_ms} lid={} rid={} max={} adv={} adv_min={adv_min} unread={} ooo={} ooo_max={ooo_max} rx={} rxp={} rd={rd} rw_n={} rw_last_us={} rw_min_us={} first_ms={} cap={} rtt_us={} ep={} grow={} tkmax={} shrto={} pg={} pgd={}{}",
             self.lid,
             v.rid,
             v.max,
@@ -186,6 +190,7 @@ impl Zr {
             v.tkmax,
             v.shrto,
             v.pressure_grows.saturating_sub(self.pg_base),
+            v.pressure_denied.saturating_sub(self.pgd_base),
             v.nb.map_or(String::new(), |n| format!(" nb={n} nh={}", v.nh)),
         );
         self.reset_second(v);
@@ -214,6 +219,7 @@ impl StreamInner {
             grows: self.auto.as_ref().map_or(0, |a| a.grows),
             tkmax: self.auto.as_ref().map_or(0, |a| a.tk_max_sec),
             pressure_grows: self.auto.as_ref().map_or(0, |a| a.pressure_grows),
+            pressure_denied: self.auto.as_ref().map_or(0, |a| a.pressure_denied),
             nb: self.budget.as_ref().map(|s| s.budget().used()),
             nh: self.budget.as_ref().map_or(0, |s| s.budget().holders()),
             shrto: self.auto.as_ref().and_then(|a| a.shrink_to).unwrap_or(0),

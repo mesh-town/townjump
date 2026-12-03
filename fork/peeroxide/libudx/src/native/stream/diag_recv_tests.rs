@@ -18,6 +18,7 @@ fn view(adv: u32) -> RecvView {
         tkmax: 0,
         shrto: 0,
         pressure_grows: 0,
+        pressure_denied: 0,
         nb: None,
         nh: 0,
     }
@@ -41,7 +42,7 @@ const KEYS: [&str; 16] = [
     "rw_min_us",
     "first_ms",
 ];
-const AUTO_KEYS: [&str; 7] = ["cap", "rtt_us", "ep", "grow", "tkmax", "shrto", "pg"];
+const AUTO_KEYS: [&str; 8] = ["cap", "rtt_us", "ep", "grow", "tkmax", "shrto", "pg", "pgd"];
 
 #[test]
 fn zr_line_has_all_fields() {
@@ -182,7 +183,7 @@ fn zr_line_has_auto_fields() {
     let line = zr.line(1500, &v);
     println!("{line}");
     assert!(
-        line.ends_with(" cap=4194304 rtt_us=280000 ep=5 grow=3 tkmax=0 shrto=0 pg=0"),
+        line.ends_with(" cap=4194304 rtt_us=280000 ep=5 grow=3 tkmax=0 shrto=0 pg=0 pgd=0"),
         "{line}"
     );
     for key in AUTO_KEYS {
@@ -192,7 +193,7 @@ fn zr_line_has_auto_fields() {
     v.epochs = 7;
     let line = zr.line(2500, &v);
     assert!(
-        line.ends_with(" ep=2 grow=0 tkmax=0 shrto=0 pg=0"),
+        line.ends_with(" ep=2 grow=0 tkmax=0 shrto=0 pg=0 pgd=0"),
         "{line}"
     );
 }
@@ -225,7 +226,10 @@ fn zr_line_has_shrink_fields() {
     v.tkmax = 60_000;
     v.shrto = 120_000;
     let line = zr.line(1500, &v);
-    assert!(line.ends_with(" tkmax=60000 shrto=120000 pg=0"), "{line}");
+    assert!(
+        line.ends_with(" tkmax=60000 shrto=120000 pg=0 pgd=0"),
+        "{line}"
+    );
     for key in ["tkmax", "shrto"] {
         assert_eq!(line.matches(&format!(" {key}=")).count(), 1, "{line}");
     }
@@ -250,7 +254,10 @@ fn recv_view_reports_shrink_state() {
     let line = inner
         .zr_tick_at(true, t0 + Duration::from_millis(1100))
         .expect("line");
-    assert!(line.ends_with(" tkmax=20000 shrto=80000 pg=0"), "{line}");
+    assert!(
+        line.ends_with(" tkmax=20000 shrto=80000 pg=0 pgd=0"),
+        "{line}"
+    );
     let v = inner.recv_view();
     assert_eq!((v.tkmax, v.shrto), (0, 80_000));
 }
@@ -266,4 +273,14 @@ fn zr_line_has_nh_next_to_nb() {
     v.nb = None;
     let line = zr.line(2500, &v);
     assert!(!line.contains("nb=") && !line.contains("nh="), "{line}");
+}
+
+#[test]
+fn pgd_is_per_second() {
+    let mut zr = Zr::default();
+    let mut v = view(90_000);
+    v.pressure_denied = 3;
+    assert!(zr.line(1500, &v).ends_with(" pg=0 pgd=3"));
+    v.pressure_denied = 5;
+    assert!(zr.line(2500, &v).ends_with(" pg=0 pgd=2"));
 }

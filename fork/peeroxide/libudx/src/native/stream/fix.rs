@@ -94,6 +94,92 @@ pub(crate) fn rwp_on() -> bool {
     })
 }
 
+/// Seconds `N` of reader rate that limit growth by pressure: token `rwgN`, `N` one digit 0..=8 (0 = no gate).
+pub(super) fn parse_rwg(value: &str) -> Option<u32> {
+    value.split(',').map(str::trim).find_map(|t| {
+        let n = t.strip_prefix("rwg")?;
+        n.parse::<u32>().ok().filter(|k| *k <= 8 && n.len() == 1)
+    })
+}
+
+/// Default seconds of reader rate for the gate of growth by pressure: 4, because with 8 a slow reader got a window above 512 KiB.
+pub(crate) const GATE_SECS_DEFAULT: u32 = 4;
+
+/// Gate of growth by pressure from the environment, in seconds of reader rate (0 = off); read once.
+pub(crate) fn rwg_secs() -> u32 {
+    static SECS: OnceLock<u32> = OnceLock::new();
+    *SECS.get_or_init(|| match parse_rwg(&std::env::var("UDX_FIX").unwrap_or_default()) {
+        Some(0) => {
+            tracing::info!("UDX_FIX rwg0: growth by pressure has no gate");
+            0
+        }
+        Some(n) => {
+            tracing::info!("UDX_FIX rwg{n}: growth by pressure is limited to {n} s of reader rate");
+            n
+        }
+        None => GATE_SECS_DEFAULT,
+    })
+}
+
+/// KiB `K` the reader must take over four seconds to free the gate: token `rwtK`, `K` decimal 0..=4096, no sign, no leading zero (0 = gate always acts).
+pub(super) fn parse_rwt(value: &str) -> Option<u32> {
+    value.split(',').map(str::trim).find_map(|t| {
+        let n = t.strip_prefix("rwt")?;
+        let plain = n.len() == 1 || !n.starts_with('0');
+        n.bytes().all(|c| c.is_ascii_digit()).then_some(())?;
+        n.parse::<u32>().ok().filter(|k| *k <= 4096 && plain)
+    })
+}
+
+/// Default threshold of the gate in KiB: 0, so the gate holds every reader. The crowd rule (`rwcK`) frees a lone fast reader;
+/// token `rwtK` sets a threshold for the lab.
+pub(crate) const GATE_FAST_DEFAULT: u32 = 0;
+
+/// Threshold of the gate from the environment, in KiB taken over four seconds; read once.
+pub(crate) fn rwt_kib() -> u32 {
+    static KIB: OnceLock<u32> = OnceLock::new();
+    *KIB.get_or_init(|| match parse_rwt(&std::env::var("UDX_FIX").unwrap_or_default()) {
+        Some(0) => {
+            tracing::info!("UDX_FIX rwt0: the gate has no fast-reader threshold");
+            0
+        }
+        Some(n) => {
+            tracing::info!("UDX_FIX rwt{n}: the gate is free for a reader that takes {n} KiB in 4 s");
+            n
+        }
+        None => GATE_FAST_DEFAULT,
+    })
+}
+
+/// KiB `K` of the pool the crowd rule shares between the streams of a node: token `rwcK`, `K` decimal 0..=65536, no sign, no leading zero (0 = rule off).
+pub(super) fn parse_rwc(value: &str) -> Option<u32> {
+    value.split(',').map(str::trim).find_map(|t| {
+        let n = t.strip_prefix("rwc")?;
+        let plain = n.len() == 1 || !n.starts_with('0');
+        n.bytes().all(|c| c.is_ascii_digit()).then_some(())?;
+        n.parse::<u32>().ok().filter(|k| *k <= 65536 && plain)
+    })
+}
+
+/// Default pool of the crowd rule in KiB: the gate limit is never below this pool divided by the budget holders.
+pub(crate) const GATE_POOL_DEFAULT: u32 = 8192;
+
+/// Pool of the crowd rule from the environment, in KiB (0 = rule off); read once.
+pub(crate) fn rwc_kib() -> u32 {
+    static KIB: OnceLock<u32> = OnceLock::new();
+    *KIB.get_or_init(|| match parse_rwc(&std::env::var("UDX_FIX").unwrap_or_default()) {
+        Some(0) => {
+            tracing::info!("UDX_FIX rwc0: the gate has no crowd rule");
+            0
+        }
+        Some(n) => {
+            tracing::info!("UDX_FIX rwc{n}: the gate limit is at least {n} KiB divided by the budget holders");
+            n
+        }
+        None => GATE_POOL_DEFAULT,
+    })
+}
+
 /// Automatic receive window multiplier from the environment; read once. Logs one line when on.
 pub(crate) fn rwa_k() -> Option<u32> {
     static K: OnceLock<Option<u32>> = OnceLock::new();

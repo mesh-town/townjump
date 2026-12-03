@@ -85,6 +85,7 @@ mod receive;
 mod recovery_tests;
 mod recv_auto;
 mod recv_share;
+mod recv_taken;
 mod recv_window;
 #[cfg(test)]
 mod relay_leak_tests;
