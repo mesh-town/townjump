@@ -49,7 +49,7 @@ pub(super) fn ours(
 pub(super) fn dial_client(st: &State, pending: Pending, client: &Ipv4Peer) {
     match to_socket_addr(client) {
         Some(addr) => {
-            tokio::spawn(conn::dial(pending, addr, st.incoming.clone()));
+            crate::spawn_unit::spawn_unit(conn::dial(pending, addr, st.incoming.clone()));
         }
         None => pending.destroy(),
     }

@@ -88,7 +88,7 @@ impl DhtNode {
         self.bootstrap_resolving = true;
         let raw = self.bootstrap_unresolved.clone();
         let tx: mpsc::UnboundedSender<ResolvedBootstrap> = self.bootstrap_resolved_tx.clone();
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             let _ = tx.send(resolve_each(&raw).await);
         });
     }

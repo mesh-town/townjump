@@ -17,7 +17,7 @@ pub(crate) fn spawn_dht_reply_forwarder(
     dht: DhtHandle,
     mut rx: mpsc::UnboundedReceiver<Datagram>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    crate::spawn_unit::spawn_unit(async move {
         while let Some(dgram) = rx.recv().await {
             dht.forward_inbound_reply_bytes(dgram.addr, dgram.data);
         }
@@ -37,7 +37,7 @@ pub(crate) fn spawn_sampler(
     let (tx, rx) = mpsc::unbounded_channel();
     let candidates = dht.recent_nodes(max_samples + 5);
     let dht = dht.clone();
-    tokio::spawn(async move {
+    crate::spawn_unit::spawn_unit(async move {
         let mut joinset: tokio::task::JoinSet<
             Result<crate::rpc::PingResponse, crate::rpc::DhtError>,
         > = tokio::task::JoinSet::new();

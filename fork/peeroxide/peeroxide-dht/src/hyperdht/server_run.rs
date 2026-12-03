@@ -95,7 +95,7 @@ pub async fn run_server(
                             if result.remote_hp.punching {
                                 let pool_clone = SocketPool::new("0.0.0.0".into());
                                 let mut puncher = result.puncher;
-                                tokio::spawn(async move {
+                                crate::spawn_unit::spawn_unit(async move {
                                     if let Ok(rt) = UdxRuntime::new() {
                                         puncher.punch(&pool_clone, &rt).await;
                                     }

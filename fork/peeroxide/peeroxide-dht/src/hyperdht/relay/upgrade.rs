@@ -51,7 +51,7 @@ impl Upgrade {
         let (tx, rx) = watch::channel(RelayPath::Relayed);
         let (socket, remote_id, target) = target_of(&control, direct);
         let relay = relay_addr(&control);
-        tokio::spawn(supervise(
+        crate::spawn_unit::spawn_unit(supervise(
             control, session, tx, relay, socket, remote_id, target,
         ));
         RelayLink::from_path(rx)
@@ -66,7 +66,7 @@ impl Upgrade {
     ) -> RelayLink {
         let (tx, rx) = watch::channel(RelayPath::Relayed);
         let relay = relay_addr(&control);
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             let closed = control.closed();
             let punched = tokio::select! {
                 _ = closed => None,

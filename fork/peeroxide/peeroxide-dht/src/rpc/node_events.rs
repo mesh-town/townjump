@@ -177,7 +177,7 @@ impl DhtNode {
             error: 0,
             value: None,
         };
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             tokio::time::sleep(duration).await;
             let _ = tx.send(reply);
         });

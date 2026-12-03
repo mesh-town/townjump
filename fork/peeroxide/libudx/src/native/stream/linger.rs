@@ -183,7 +183,7 @@ pub(super) fn bury(entry: &TableEntry, inner: &Arc<Mutex<StreamInner>>, home: &W
         local_id: entry.local_id,
         tx: weak,
     };
-    handle.spawn(linger(tomb, rx, guard));
+    handle.spawn(crate::native::spawn_unit::boxed(linger(tomb, rx, guard)));
 }
 
 async fn linger(

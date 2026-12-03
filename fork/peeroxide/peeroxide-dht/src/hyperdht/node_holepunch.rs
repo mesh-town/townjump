@@ -148,7 +148,7 @@ pub(super) fn handle_peer_holepunch(
 
             if sent {
                 let dht = dht.clone();
-                tokio::spawn(async move {
+                crate::spawn_unit::spawn_unit(async move {
                     match reply_rx.await {
                         Ok(Some(value)) => match inbound_mode {
                             crate::hyperdht_messages::MODE_FROM_CLIENT => req.reply(Some(value)),

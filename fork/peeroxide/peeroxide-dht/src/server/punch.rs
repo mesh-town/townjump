@@ -100,7 +100,7 @@ fn spawn_puzzle(
     follow: Option<FollowStream>,
 ) -> oneshot::Sender<()> {
     let (stop, stop_rx) = oneshot::channel::<()>();
-    tokio::spawn(async move {
+    crate::spawn_unit::spawn_unit(async move {
         let (pool, watcher) = puzzle_pool(follow);
         let Ok(rt) = UdxRuntime::new() else {
             return puncher.destroy();
@@ -141,7 +141,7 @@ fn puzzle_pool(follow: Option<FollowStream>) -> (SocketPool, Option<JoinHandle<(
     let (tx, rx) = mpsc::unbounded_channel();
     (
         pool.with_udx_frames(tx),
-        Some(tokio::spawn(follow_frames(f, rx))),
+        Some(crate::spawn_unit::spawn_unit(follow_frames(f, rx))),
     )
 }
 

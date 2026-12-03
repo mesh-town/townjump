@@ -28,7 +28,7 @@ pub(super) fn spawn_recv_adapter_for_socket(
 ) -> Option<JoinHandle<()>> {
     let hp_rx = socket_ref.take_holepunch_rx()?;
     let socket_clone = socket_ref.socket.clone();
-    Some(tokio::spawn(run_recv_adapter(
+    Some(crate::spawn_unit::spawn_unit(run_recv_adapter(
         hp_rx,
         socket_clone,
         is_initiator,

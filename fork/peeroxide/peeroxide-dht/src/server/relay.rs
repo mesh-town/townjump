@@ -117,7 +117,7 @@ pub(super) fn start(
     let (plan, keep_alive) = (attempt.plan.clone(), st.opts.relay_keep_alive);
     let addrs = relay_addresses(&st.opts.relay_through_addresses, &plan.relay_pk);
     let tx = internal.clone();
-    let task = tokio::spawn(async move {
+    let task = crate::spawn_unit::spawn_unit(async move {
         let paired = pair_via_relay(
             &dht,
             &key,
@@ -197,7 +197,7 @@ async fn serve_relayed(
     let mut conn = PeerConnection::with_remote_addr(secret, key, relay_addr, socket, None);
     conn.set_relay(link);
     let done = internal.clone();
-    tokio::spawn(async move {
+    crate::spawn_unit::spawn_unit(async move {
         tokio::select! {
             _ = closed => {}
             _ = path.wait_for(|now| *now == RelayPath::Direct) => {}

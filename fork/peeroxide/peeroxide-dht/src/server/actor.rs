@@ -230,7 +230,7 @@ fn on_arrived(st: &mut State, id: u64, addr: SocketAddr) {
     };
     pending.relay = None;
     st.table.clear_later(id, Instant::now());
-    tokio::spawn(conn::finish(pending, addr, st.incoming.clone()));
+    crate::spawn_unit::spawn_unit(conn::finish(pending, addr, st.incoming.clone()));
 }
 
 /// One PEER_HOLEPUNCH round for the slot `msg.id`; `None` = no answer.

@@ -183,7 +183,7 @@ impl HyperDhtHandle {
     ) {
         let (this, key_pair) = (self.clone(), key_pair.clone());
         let runtime = UdxRuntime::shared(runtime.handle());
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             let paired = pair_via_relay(
                 &this,
                 &key_pair,

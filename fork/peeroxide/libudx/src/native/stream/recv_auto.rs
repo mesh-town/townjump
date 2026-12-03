@@ -168,9 +168,14 @@ impl Auto {
             return None;
         }
         let sum = self.taken.sum(now);
-        if self.gate_secs > 0 && (self.gate_fast_kib == 0 || sum < u64::from(self.gate_fast_kib) * 1024) {
-            let share = u64::from(self.gate_pool_kib) * 1024 / self.holders.max(1) as u64 * u64::from(self.holders > 0);
-            let limit = PRESSURE_FREE.max(u64::from(self.gate_secs) * sum / 4).max(share);
+        if self.gate_secs > 0
+            && (self.gate_fast_kib == 0 || sum < u64::from(self.gate_fast_kib) * 1024)
+        {
+            let share = u64::from(self.gate_pool_kib) * 1024 / self.holders.max(1) as u64
+                * u64::from(self.holders > 0);
+            let limit = PRESSURE_FREE
+                .max(u64::from(self.gate_secs) * sum / 4)
+                .max(share);
             new = new.min(limit);
             if new <= max {
                 self.pressure_denied += 1;
@@ -278,17 +283,17 @@ impl Auto {
 }
 
 #[cfg(test)]
-#[path = "recv_gate_tests.rs"]
-mod gate_tests;
-#[cfg(test)]
-#[path = "recv_gate_secs_tests.rs"]
-mod gate_secs_tests;
-#[cfg(test)]
 #[path = "recv_gate_fast_tests.rs"]
 mod gate_fast_tests;
 #[cfg(test)]
 #[path = "recv_gate_pool_tests.rs"]
 mod gate_pool_tests;
+#[cfg(test)]
+#[path = "recv_gate_secs_tests.rs"]
+mod gate_secs_tests;
+#[cfg(test)]
+#[path = "recv_gate_tests.rs"]
+mod gate_tests;
 #[cfg(test)]
 #[path = "recv_pressure_tests.rs"]
 mod pressure_tests;

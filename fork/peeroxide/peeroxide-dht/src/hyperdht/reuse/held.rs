@@ -74,7 +74,7 @@ fn spawn_forwarder(
     slot: u64,
     mut rx: UnboundedReceiver<Datagram>,
 ) -> JoinHandle<()> {
-    h.spawn(async move {
+    h.spawn(crate::spawn_unit::boxed(async move {
         while let Some(dg) = rx.recv().await {
             // A one-byte datagram is a holepunch probe (JS socket-pool.js:144-150).
             if dg.data.len() <= 1 {
@@ -91,7 +91,7 @@ fn spawn_forwarder(
             let Some(socket) = socket else { return };
             (inner.forward)(dg.addr, dg.data, socket);
         }
-    })
+    }))
 }
 
 fn release(inner: &Arc<Inner>, slot: u64) {
@@ -108,7 +108,11 @@ fn release(inner: &Arc<Inner>, slot: u64) {
         held.generation
     };
     if let Ok(h) = Handle::try_current() {
-        h.spawn(linger(Arc::downgrade(inner), slot, generation));
+        h.spawn(crate::spawn_unit::boxed(linger(
+            Arc::downgrade(inner),
+            slot,
+            generation,
+        )));
         return;
     }
     let gone = expire(&mut lock(inner), slot);

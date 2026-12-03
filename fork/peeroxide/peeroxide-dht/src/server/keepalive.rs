@@ -174,7 +174,7 @@ impl Keepalive {
             return;
         }
         let (dht, key_pair, target) = (self.dht.clone(), self.key_pair.clone(), self.target);
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             dht.unannounce_relays(target, &key_pair, &gone).await;
         });
     }

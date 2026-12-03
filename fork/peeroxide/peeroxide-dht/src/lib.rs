@@ -179,6 +179,7 @@ pub(crate) mod nat_sampler;
 pub(crate) mod query;
 pub(crate) mod router;
 pub(crate) mod routing_table;
+pub(crate) mod spawn_unit;
 
 // ─── Crate-root re-exports for types in pub(crate) modules that surface ───────
 // via public method return types / error variants.  Without these re-exports,

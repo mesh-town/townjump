@@ -108,9 +108,9 @@ fn send_best_effort(udp: Arc<UdpSocket>, bytes: Vec<u8>, addr: SocketAddr) {
         return;
     }
     if let Ok(handle) = Handle::try_current() {
-        handle.spawn(async move {
+        handle.spawn(crate::native::spawn_unit::boxed(async move {
             let _sent = crate::native::tx_err::send_counted(&udp, &bytes, addr, "close").await;
-        });
+        }));
     }
 }
 
@@ -143,7 +143,11 @@ impl Drop for UdxAsyncStream {
             self.queue_destroy();
             self.notify_shutdown();
             let weak = Arc::downgrade(&self.inner);
-            runtime.spawn(drain_watch(processor, weak, drain_limit(rto)));
+            runtime.spawn(crate::native::spawn_unit::boxed(drain_watch(
+                processor,
+                weak,
+                drain_limit(rto),
+            )));
             return;
         }
         self.send_destroy();

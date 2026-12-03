@@ -78,7 +78,7 @@ impl DhtNode {
 
         let (cutoff_tx, cutoff_rx) = oneshot::channel::<DhtError>();
         self.query_cutoff.insert(query_id, cutoff_tx);
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             match result_rx.await {
                 Ok(result) => {
                     let _ = reply_tx.send(Ok(result.closest_replies));

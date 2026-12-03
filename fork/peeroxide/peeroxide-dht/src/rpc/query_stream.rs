@@ -78,7 +78,7 @@ impl QueryStream {
         drop(values);
         match done {
             Some(done) => {
-                tokio::spawn(async move {
+                crate::spawn_unit::spawn_unit(async move {
                     on_done(done.await.unwrap_or(Err(DhtError::ChannelClosed)));
                     drop(session);
                 });

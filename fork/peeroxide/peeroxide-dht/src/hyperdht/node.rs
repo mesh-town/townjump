@@ -51,7 +51,7 @@ pub async fn spawn(
     let (server_tx, server_rx) = mpsc::unbounded_channel();
     let (admin_tx, admin_rx) = mpsc::unbounded_channel::<AdminRequest>();
 
-    let request_task = tokio::spawn(run_request_handler(
+    let request_task = crate::spawn_unit::spawn_unit(run_request_handler(
         request_rx,
         persistent_config,
         dht_handle.clone(),

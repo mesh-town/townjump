@@ -73,7 +73,7 @@ impl UdxSocketInner {
         let streams = Arc::clone(&self.streams);
         let fallback_tx = Arc::clone(&self.fallback_tx);
 
-        let handle = tokio::spawn(async move {
+        let handle = crate::native::spawn_unit::spawn_unit(async move {
             let mut buf = vec![0u8; 65536];
             let mut unknown_log = demux_log::UnknownIdLog::default();
             while let Some((len, addr)) = recv::recv_next(&udp, &mut buf).await {
@@ -244,7 +244,7 @@ impl UdxSocket {
     pub fn send_to(&self, data: &[u8], addr: SocketAddr) -> Result<()> {
         let udp = self.inner.udp_arc()?;
         let data = data.to_vec();
-        tokio::spawn(async move {
+        crate::native::spawn_unit::spawn_unit(async move {
             let _sent = crate::native::tx_err::send_counted(&udp, &data, addr, "socket").await;
         });
         Ok(())

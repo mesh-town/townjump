@@ -142,7 +142,7 @@ impl DhtNode {
         self.dispatch_query_requests(query_id, reqs);
         self.active_queries.insert(query_id, q);
 
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             let _ = result_rx.await;
         });
     }

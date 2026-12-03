@@ -108,17 +108,21 @@ pub(crate) const GATE_SECS_DEFAULT: u32 = 4;
 /// Gate of growth by pressure from the environment, in seconds of reader rate (0 = off); read once.
 pub(crate) fn rwg_secs() -> u32 {
     static SECS: OnceLock<u32> = OnceLock::new();
-    *SECS.get_or_init(|| match parse_rwg(&std::env::var("UDX_FIX").unwrap_or_default()) {
-        Some(0) => {
-            tracing::info!("UDX_FIX rwg0: growth by pressure has no gate");
-            0
-        }
-        Some(n) => {
-            tracing::info!("UDX_FIX rwg{n}: growth by pressure is limited to {n} s of reader rate");
-            n
-        }
-        None => GATE_SECS_DEFAULT,
-    })
+    *SECS.get_or_init(
+        || match parse_rwg(&std::env::var("UDX_FIX").unwrap_or_default()) {
+            Some(0) => {
+                tracing::info!("UDX_FIX rwg0: growth by pressure has no gate");
+                0
+            }
+            Some(n) => {
+                tracing::info!(
+                    "UDX_FIX rwg{n}: growth by pressure is limited to {n} s of reader rate"
+                );
+                n
+            }
+            None => GATE_SECS_DEFAULT,
+        },
+    )
 }
 
 /// KiB `K` the reader must take over four seconds to free the gate: token `rwtK`, `K` decimal 0..=4096, no sign, no leading zero (0 = gate always acts).
@@ -138,17 +142,21 @@ pub(crate) const GATE_FAST_DEFAULT: u32 = 0;
 /// Threshold of the gate from the environment, in KiB taken over four seconds; read once.
 pub(crate) fn rwt_kib() -> u32 {
     static KIB: OnceLock<u32> = OnceLock::new();
-    *KIB.get_or_init(|| match parse_rwt(&std::env::var("UDX_FIX").unwrap_or_default()) {
-        Some(0) => {
-            tracing::info!("UDX_FIX rwt0: the gate has no fast-reader threshold");
-            0
-        }
-        Some(n) => {
-            tracing::info!("UDX_FIX rwt{n}: the gate is free for a reader that takes {n} KiB in 4 s");
-            n
-        }
-        None => GATE_FAST_DEFAULT,
-    })
+    *KIB.get_or_init(
+        || match parse_rwt(&std::env::var("UDX_FIX").unwrap_or_default()) {
+            Some(0) => {
+                tracing::info!("UDX_FIX rwt0: the gate has no fast-reader threshold");
+                0
+            }
+            Some(n) => {
+                tracing::info!(
+                    "UDX_FIX rwt{n}: the gate is free for a reader that takes {n} KiB in 4 s"
+                );
+                n
+            }
+            None => GATE_FAST_DEFAULT,
+        },
+    )
 }
 
 /// KiB `K` of the pool the crowd rule shares between the streams of a node: token `rwcK`, `K` decimal 0..=65536, no sign, no leading zero (0 = rule off).

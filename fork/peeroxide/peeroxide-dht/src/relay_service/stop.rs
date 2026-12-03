@@ -55,10 +55,10 @@ impl TaskSet {
         };
         reap(set);
         let mark = Arc::clone(&self.0.alive);
-        set.spawn(async move {
+        set.spawn(crate::spawn_unit::boxed(async move {
             let _mark = mark;
             fut.await;
-        });
+        }));
     }
 
     /// Close the set and hand it over; later spawns are dropped.

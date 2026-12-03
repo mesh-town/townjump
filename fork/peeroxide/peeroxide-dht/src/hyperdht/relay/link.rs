@@ -28,7 +28,7 @@ impl RelayLink {
     pub(crate) fn relayed_only(control: StreamControl, session: RelaySession) -> Self {
         let (tx, path) = watch::channel(RelayPath::Relayed);
         let relay = relay_addr(&control);
-        tokio::spawn(async move {
+        crate::spawn_unit::spawn_unit(async move {
             let _tx = tx;
             hold_relay(control, session, relay).await;
         });

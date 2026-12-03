@@ -55,7 +55,7 @@ pub(super) fn send_raw(inner: &StreamInner, packet: Vec<u8>) {
     let (Some(udp), Some(addr)) = (inner.udp.clone(), inner.remote_addr) else {
         return;
     };
-    tokio::spawn(async move {
+    crate::native::spawn_unit::spawn_unit(async move {
         let _sent = crate::native::tx_err::send_counted(&udp, &packet, addr, "raw").await;
     });
 }

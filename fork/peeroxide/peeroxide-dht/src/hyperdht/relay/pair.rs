@@ -242,12 +242,12 @@ fn spawn_mux(
     #[cfg(not(test))]
     let _ = local_stream_id;
     #[cfg(test)]
-    let task = tokio::spawn(async move {
+    let task = crate::spawn_unit::spawn_unit(async move {
         let _guard = guard;
         run.await
     });
     #[cfg(not(test))]
-    let task = tokio::spawn(run);
+    let task = crate::spawn_unit::spawn_unit(run);
     (AbortOnDrop(task), ended)
 }
 

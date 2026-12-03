@@ -76,7 +76,7 @@ impl Server {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let state = State::new(dht.clone(), rt, opts, incoming_tx);
         let freeze = dht.add_freezer();
-        tokio::spawn(actor::run(
+        crate::spawn_unit::spawn_unit(actor::run(
             state,
             events,
             cmd_rx,
@@ -250,7 +250,7 @@ impl Server {
     /// Starts the relay keep-alive: pings, early and periodic re-announces (`keepalive`).
     fn spawn_refresh(&self, key_pair: KeyPair) -> JoinHandle<()> {
         let keepalive = Keepalive::new(self.dht.clone(), self.cmd_tx.clone(), key_pair);
-        tokio::spawn(keepalive.run())
+        crate::spawn_unit::spawn_unit(keepalive.run())
     }
 }
 

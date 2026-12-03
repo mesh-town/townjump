@@ -43,7 +43,7 @@ fn on_paired(st: &mut State, id: u64, paired: RelayPaired, internal: &UnboundedS
         st.relayed.insert(id, Relayed { punch, deadline });
     }
     let (tx, done) = (st.incoming.clone(), internal.clone());
-    tokio::spawn(relay::finish_relayed(pending, paired, id, done, tx));
+    crate::spawn_unit::spawn_unit(relay::finish_relayed(pending, paired, id, done, tx));
 }
 
 /// The relayed connection is direct or closed: its puzzle is no longer needed.

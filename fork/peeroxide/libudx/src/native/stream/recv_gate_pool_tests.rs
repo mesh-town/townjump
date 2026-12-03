@@ -1,8 +1,8 @@
 //! Crowd rule of the pressure gate (`rwcK`): the gate limit is at least the pool divided by the streams that hold bytes of the node's budget.
 use super::*;
+use crate::RecvBudget;
 use crate::native::stream::fix::{self, parse_rwc};
 use crate::native::stream::test_support::stream_inner;
-use crate::RecvBudget;
 use std::sync::Arc;
 
 const KIB: usize = 1024;
@@ -50,7 +50,14 @@ fn lone_stream_is_free_of_gate() {
 #[test]
 fn two_holders_keep_the_cap() {
     let mut a = crowd(2, 8192);
-    let got = a.pressure_grow(MIB as usize, 0, 3 * MIB as usize, 2 * MIB, 4 * MIB, Instant::now());
+    let got = a.pressure_grow(
+        MIB as usize,
+        0,
+        3 * MIB as usize,
+        2 * MIB,
+        4 * MIB,
+        Instant::now(),
+    );
     assert_eq!(got, Some(4 * MIB));
 }
 
@@ -163,7 +170,12 @@ fn budget_holders_reach_gate() {
 
 #[test]
 fn rwc_token_parses() {
-    for (s, k) in [("rwc0", 0), ("rwc4096", 4096), ("rwc8192", 8192), ("rwc65536", 65536)] {
+    for (s, k) in [
+        ("rwc0", 0),
+        ("rwc4096", 4096),
+        ("rwc8192", 8192),
+        ("rwc65536", 65536),
+    ] {
         assert_eq!(parse_rwc(s), Some(k), "{s}");
     }
     assert_eq!(parse_rwc("rwa4,rwc512"), Some(512));

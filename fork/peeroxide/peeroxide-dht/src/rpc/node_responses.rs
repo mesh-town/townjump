@@ -52,7 +52,7 @@ impl DhtNode {
             let reply_ctx = req.reply_ctx;
             let tid = req.tid;
             let target = req.target;
-            tokio::spawn(async move {
+            crate::spawn_unit::spawn_unit(async move {
                 let outcome = match reply_rx.await {
                     Ok((SUPPRESS_REPLY_SENTINEL, _)) => None,
                     Ok((error, value)) => Some((error, value)),

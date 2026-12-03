@@ -26,7 +26,7 @@ pub(crate) fn spawn_request_forwarder(
     dht: DhtHandle,
     mut rx: mpsc::Receiver<DhtRequestSeen>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    crate::spawn_unit::spawn_unit(async move {
         while let Some(seen) = rx.recv().await {
             tracing::debug!(addr = %seen.addr, "socket_pool: DHT ping on holepunch socket handed to the DHT actor");
             dht.forward_inbound_via(seen.addr, seen.data, seen.via);
