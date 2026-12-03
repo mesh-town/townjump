@@ -50,6 +50,10 @@ pub(crate) async fn handle_get(
     if meta.is_file() {
         return serve_file(full, range, cfg).await;
     }
+    // `--safe-mode`: a FIFO, a device or a socket is refused, not left hanging.
+    if cfg.safe() {
+        return plain(403, "Forbidden");
+    }
     Outcome::Hang
 }
 

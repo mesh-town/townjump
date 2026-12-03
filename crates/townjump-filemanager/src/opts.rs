@@ -61,6 +61,8 @@ pub(crate) struct Config {
     pub safe_root: Option<std::path::PathBuf>,
     /// Windows path-name rules are active (`cfg!(windows)`; tests set it by hand).
     pub win_rules: bool,
+    /// Header, body and idle deadlines; the `--safe-mode` set is much shorter.
+    pub limits: crate::conn::Limits,
 }
 
 impl Config {
@@ -87,6 +89,7 @@ pub(crate) fn config(opts: FilemanagerOpts) -> Result<Config, FilemanagerError> 
     } else {
         None
     };
+    let safe = opts.safe_mode;
     Ok(Config {
         root,
         admin,
@@ -97,6 +100,11 @@ pub(crate) fn config(opts: FilemanagerOpts) -> Result<Config, FilemanagerError> 
         on_fatal: opts.on_fatal,
         safe_root,
         win_rules: cfg!(windows),
+        limits: if safe {
+            crate::conn::Limits::safe()
+        } else {
+            crate::conn::Limits::plain()
+        },
     })
 }
 

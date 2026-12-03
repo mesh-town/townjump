@@ -127,11 +127,42 @@ pub(crate) async fn confined(root: &Path, full: &str) -> bool {
     }
 }
 
-/// Opens `full`, then checks the open descriptor: it must point to the same object as the path inside the root.
+/// Opens `full`, then checks the open descriptor: it must be a regular file (not a FIFO or a device) with no other
+/// hard link (unix), and it must point to the same object as the path inside the root.
 /// The check runs after `open`, so a link swapped in between a path check and the open cannot pass.
+/// On unix the open uses `O_NONBLOCK`, so a FIFO swapped in by a race cannot block the thread.
 pub(crate) async fn open_confined(root: &Path, full: &str) -> Option<tokio::fs::File> {
-    let file = tokio::fs::File::open(full).await.ok()?;
+    let file = open_nonblocking(full).await.ok()?;
+    let meta = file.metadata().await.ok()?;
+    if !meta.is_file() || has_other_links(&meta) {
+        return None;
+    }
     verify(root, full, &file).await.then_some(file)
+}
+
+#[cfg(unix)]
+async fn open_nonblocking(full: &str) -> std::io::Result<tokio::fs::File> {
+    let mut opts = tokio::fs::OpenOptions::new();
+    opts.read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    opts.open(full).await
+}
+
+#[cfg(not(unix))]
+async fn open_nonblocking(full: &str) -> std::io::Result<tokio::fs::File> {
+    tokio::fs::File::open(full).await
+}
+
+/// More than one name leads to the object (unix only; Windows has no such check).
+#[cfg(unix)]
+fn has_other_links(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.nlink() > 1
+}
+
+#[cfg(not(unix))]
+fn has_other_links(_meta: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// The path of the open `file`, taken from the descriptor itself, if it lies inside `root`.

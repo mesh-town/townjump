@@ -4,6 +4,7 @@ use crate::http::head::{HeadRead, Reject, RequestHead, read_head};
 use crate::http::response::{
     Body, CONTINUE, Response, reject_bytes, write_response, write_response_for,
 };
+use crate::idle::IdleRead;
 use crate::opts::Config;
 use crate::route::{Outcome, Step, admit, get::handle_get, post::handle_post, safe};
 use std::sync::Arc;
@@ -15,9 +16,59 @@ use tokio::time::timeout;
 
 pub(crate) const HEADERS_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+/// `--safe-mode`: headers of every request (counted from the connect for the first one).
+pub(crate) const SAFE_HEADERS_TIMEOUT: Duration = Duration::from_secs(10);
+/// `--safe-mode`: a request body or a drained body may stay silent this long.
+pub(crate) const SAFE_BODY_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+/// `--safe-mode`: ceiling for a whole request body (a slow upload of 10 MiB must fit).
+pub(crate) const SAFE_BODY_TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(5);
 /// livefiles maxRequestSize: 10 MiB.
 const MAX_BODY: usize = 10 * 1024 * 1024;
+
+/// Deadlines of one server. `idle` — longest silence while a body is read; `None` outside `--safe-mode`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Limits {
+    pub headers: Duration,
+    pub body_total: Duration,
+    pub idle: Option<Duration>,
+}
+
+impl Limits {
+    pub(crate) fn plain() -> Limits {
+        Limits {
+            headers: HEADERS_TIMEOUT,
+            body_total: REQUEST_TIMEOUT,
+            idle: None,
+        }
+    }
+
+    pub(crate) fn safe() -> Limits {
+        Limits {
+            headers: SAFE_HEADERS_TIMEOUT,
+            body_total: SAFE_BODY_TOTAL_TIMEOUT,
+            idle: Some(SAFE_BODY_IDLE_TIMEOUT),
+        }
+    }
+}
+
+/// Test seam: replaces the `--safe-mode` deadlines of one server (`Filemanager::set_safe_timeouts`).
+#[derive(Clone, Copy, Debug)]
+pub struct SafeTimeouts {
+    pub headers: Duration,
+    pub idle: Duration,
+    pub total: Duration,
+}
+
+impl Default for SafeTimeouts {
+    fn default() -> Self {
+        SafeTimeouts {
+            headers: SAFE_HEADERS_TIMEOUT,
+            idle: SAFE_BODY_IDLE_TIMEOUT,
+            total: SAFE_BODY_TOTAL_TIMEOUT,
+        }
+    }
+}
 
 struct Conn {
     rd: OwnedReadHalf,
@@ -36,7 +87,7 @@ pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
         cfg,
     };
     // Node: headersTimeout counts from connect — one deadline for peek and the first request's headers.
-    let mut first = Some(Instant::now() + HEADERS_TIMEOUT);
+    let mut first = Some(Instant::now() + conn.cfg.limits.headers);
     while conn.next_request(first.take()).await {}
     let _ = conn.wr.shutdown().await;
 }
@@ -62,7 +113,8 @@ impl Conn {
 
     /// `first` — shared deadline of the first request; later ones wait for keepalive, then a fresh 60 s.
     async fn wait_head(&mut self, first: Option<Instant>) -> Option<RequestHead> {
-        let deadline = first.unwrap_or_else(|| Instant::now() + HEADERS_TIMEOUT);
+        let headers = self.cfg.limits.headers;
+        let deadline = first.unwrap_or_else(|| Instant::now() + headers);
         if self.buf.is_empty() {
             let idle = match first {
                 Some(d) => d.saturating_duration_since(Instant::now()),
@@ -75,11 +127,7 @@ impl Conn {
             }
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        let left = if first.is_some() {
-            left
-        } else {
-            HEADERS_TIMEOUT
-        };
+        let left = if first.is_some() { left } else { headers };
         let read = timeout(left, read_head(&mut self.rd, &mut self.buf)).await;
         match read {
             Err(_) => self.send_reject(Reject::Timeout).await,
@@ -144,8 +192,10 @@ impl Conn {
 
     /// None — the connection is closed or the response was already sent (408).
     async fn post(&mut self, url: &str, fr: Framing) -> Option<Outcome> {
-        let read = read_body(&mut self.rd, &mut self.buf, fr, MAX_BODY);
-        match timeout(REQUEST_TIMEOUT, read).await {
+        let limits = self.cfg.limits;
+        let mut rd = IdleRead::new(&mut self.rd, limits.idle);
+        let read = read_body(&mut rd, &mut self.buf, fr, MAX_BODY);
+        match timeout(limits.body_total, read).await {
             Err(_) => {
                 self.send_reject(Reject::Timeout).await;
                 None
@@ -153,8 +203,10 @@ impl Conn {
             // JS: index.js:182 — req.on('error') writes 500, but a body abort/EOF means the client
             // is already gone (nobody to read the response); Node cuts malformed chunked earlier, in llhttp, with a 400.
             Ok(Err(e)) => {
-                if e.kind() == std::io::ErrorKind::InvalidData {
-                    self.send_reject(Reject::BadRequest).await;
+                match e.kind() {
+                    std::io::ErrorKind::InvalidData => self.send_reject(Reject::BadRequest).await,
+                    std::io::ErrorKind::TimedOut => self.send_reject(Reject::Timeout).await,
+                    _ => {}
                 }
                 None
             }
@@ -208,8 +260,10 @@ impl Conn {
         let Some(fr) = drain else {
             return true;
         };
-        let drained = drain_body(&mut self.rd, &mut self.buf, fr);
-        matches!(timeout(REQUEST_TIMEOUT, drained).await, Ok(Ok(())))
+        let limits = self.cfg.limits;
+        let mut rd = IdleRead::new(&mut self.rd, limits.idle);
+        let drained = drain_body(&mut rd, &mut self.buf, fr);
+        matches!(timeout(limits.body_total, drained).await, Ok(Ok(())))
     }
 
     /// No response: read and discard until the client closes.
@@ -238,3 +292,7 @@ fn wants_keep_alive(head: &RequestHead) -> bool {
     }
     !has("close")
 }
+
+#[cfg(test)]
+#[path = "conn_tests.rs"]
+mod tests;

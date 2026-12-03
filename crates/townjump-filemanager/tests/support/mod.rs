@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use townjump_filemanager::{FatalHook, Filemanager, FilemanagerOpts};
+use townjump_filemanager::{FatalHook, Filemanager, FilemanagerOpts, SafeTimeouts};
 use townjump_jsval::JsValue;
 
 /// Default credentials (`admin:admin`) as a header.
@@ -85,6 +85,21 @@ impl TempRoot {
         };
     }
 
+    /// Hard link `rel` in the root to the existing file `target`.
+    pub fn hard_link(&self, rel: &str, target: &std::path::Path) -> std::io::Result<()> {
+        std::fs::hard_link(target, self.base.join("root").join(rel))
+    }
+
+    /// Named pipe `rel` in the root (unix only; `false` when `mkfifo` is unavailable).
+    #[cfg(unix)]
+    pub fn fifo(&self, rel: &str) -> bool {
+        let path = self.base.join("root").join(rel);
+        std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
     /// Whether `name` exists in the directory above the root (no file must end up there).
     pub fn outside_exists(&self, name: &str) -> bool {
         self.base.join(name).exists()
@@ -125,9 +140,20 @@ pub async fn crash_texts(log: &Crashes) -> Vec<String> {
 }
 
 /// Server on port `"0"`: `Filemanager::new` + `ready` + address.
-pub async fn start(mut opts: FilemanagerOpts) -> (Filemanager, SocketAddr) {
+pub async fn start(opts: FilemanagerOpts) -> (Filemanager, SocketAddr) {
+    start_timed(opts, None).await
+}
+
+/// Same, with short `--safe-mode` deadlines.
+pub async fn start_timed(
+    mut opts: FilemanagerOpts,
+    timeouts: Option<SafeTimeouts>,
+) -> (Filemanager, SocketAddr) {
     opts.port = Some(JsValue::String("0".into()));
     let mut fm = Filemanager::new(opts).expect("Filemanager::new");
+    if let Some(t) = timeouts {
+        fm.set_safe_timeouts(t);
+    }
     fm.ready().await.expect("ready");
     let addr = fm.local_addr().expect("local_addr after ready");
     (fm, addr)
@@ -177,6 +203,14 @@ pub async fn safe_site(role: &'static str, files: &'static [(&'static str, &'sta
 
 /// Server over an already populated root (for tests that need links before startup).
 pub async fn start_site(setup: Setup, root: TempRoot) -> Site {
+    start_site_timed(setup, root, None).await
+}
+
+pub async fn start_site_timed(
+    setup: Setup,
+    root: TempRoot,
+    timeouts: Option<SafeTimeouts>,
+) -> Site {
     let (hook, log) = crashes();
     let text = |v: Option<&str>| v.map(|s| JsValue::String(s.into()));
     let opts = FilemanagerOpts {
@@ -188,7 +222,7 @@ pub async fn start_site(setup: Setup, root: TempRoot) -> Site {
         on_fatal: Some(hook),
         ..Default::default()
     };
-    let (fm, addr) = start(opts).await;
+    let (fm, addr) = start_timed(opts, timeouts).await;
     Site {
         addr,
         root,

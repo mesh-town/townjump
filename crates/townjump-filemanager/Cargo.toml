@@ -14,7 +14,7 @@ description = "The `--filemanager` web file manager (port of livefiles 1.1.0)."
 tokio = { workspace = true, features = ["fs"] }
 townjump-jsval.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+[target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]

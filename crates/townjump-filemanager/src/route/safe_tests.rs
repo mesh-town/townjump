@@ -249,3 +249,27 @@ mod fs {
         assert!(!verify(&root, &s(&root.join("h.txt")), &file).await);
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn open_confined_refuses_fifo_without_blocking() {
+    let dir = std::env::temp_dir().join(format!("hs-fifo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pipe = dir.join("pipe");
+    if !std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let full = pipe.to_string_lossy().into_owned();
+    let got = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        open_confined(&root, &full),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(got, Ok(None)), "FIFO must be refused at once");
+}

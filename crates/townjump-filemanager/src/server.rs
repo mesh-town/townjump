@@ -57,6 +57,20 @@ impl Filemanager {
         })
     }
 
+    /// Test seam: shorter `--safe-mode` deadlines. Call before `ready`; ignored without the mode.
+    #[doc(hidden)]
+    pub fn set_safe_timeouts(&mut self, t: crate::conn::SafeTimeouts) {
+        if let Some(cfg) = Arc::get_mut(&mut self.cfg)
+            && cfg.safe()
+        {
+            cfg.limits = crate::conn::Limits {
+                headers: t.headers,
+                body_total: t.total,
+                idle: Some(t.idle),
+            };
+        }
+    }
+
     pub async fn ready(&mut self) -> Result<(), FilemanagerError> {
         if self.accept.is_some() {
             return Ok(());

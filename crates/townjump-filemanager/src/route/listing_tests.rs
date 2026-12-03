@@ -13,6 +13,7 @@ fn cfg(root: &str, admin: bool) -> Config {
         on_fatal: None,
         safe_root: None,
         win_rules: false,
+        limits: crate::conn::Limits::plain(),
     }
 }
 

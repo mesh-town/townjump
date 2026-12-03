@@ -12,6 +12,7 @@ fn cfg(win_rules: bool, safe: bool) -> Config {
         on_fatal: None,
         safe_root: safe.then(|| "/srv/share".into()),
         win_rules,
+        limits: crate::conn::Limits::plain(),
     }
 }
 
