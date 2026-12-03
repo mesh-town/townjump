@@ -273,3 +273,24 @@ async fn open_confined_refuses_fifo_without_blocking() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(matches!(got, Ok(None)), "FIFO must be refused at once");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn open_confined_refuses_both_names_of_a_hard_link() {
+    let dir = std::env::temp_dir().join(format!("hs-hlink-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let (a, b) = (root.join("a.txt"), root.join("b.txt"));
+    std::fs::write(&a, "x").unwrap();
+    std::fs::hard_link(&a, &b).unwrap();
+    let name = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    let both = (
+        open_confined(&root, &name(&a)).await.is_none(),
+        open_confined(&root, &name(&b)).await.is_none(),
+    );
+    std::fs::remove_file(&b).unwrap();
+    let alone = open_confined(&root, &name(&a)).await.is_some();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(both, (true, true), "a hard-linked name was opened");
+    assert!(alone, "the only name of a file was refused");
+}

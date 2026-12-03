@@ -45,3 +45,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for IdleRead<'_, R> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "idle_tests.rs"]
+mod tests;
