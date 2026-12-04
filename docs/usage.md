@@ -66,7 +66,7 @@ bytes or UDP frames follow. The server reads the tag before it opens anything lo
 valid tag, or no tag within 30 seconds.
 
 Holesail does not send the tag. So a Holesail client cannot use a `--tcp --udp` server, and a townjump client of this mode cannot
-use a Holesail server. Both sides print this warning once:
+use a Holesail server. The banner shows `TCP+UDP`. With `--log`, both sides also print this warning once:
 
 ```
 TCP+UDP mode (--tcp --udp) works only between townjump peers; Holesail clients and servers cannot use it
