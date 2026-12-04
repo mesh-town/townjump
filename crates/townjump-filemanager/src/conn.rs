@@ -6,7 +6,7 @@ use crate::http::response::{
 };
 use crate::idle::{IdleRead, IdleWrite};
 use crate::limits::KEEP_ALIVE;
-use crate::login_gate::{AuthSlot, small_send_buffer, too_many_logins};
+use crate::login_gate::{AuthSlot, prepare_socket, too_many_logins};
 use crate::opts::Config;
 use crate::route::{Outcome, Step, admit, get::handle_get, post::handle_post, safe};
 use std::sync::Arc;
@@ -27,10 +27,7 @@ struct Conn {
 }
 
 pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
-    let _ = stream.set_nodelay(true);
-    if cfg.safe() {
-        small_send_buffer(&stream);
-    }
+    prepare_socket(&stream, &cfg);
     let (rd, wr) = stream.into_split();
     let mut conn = Conn {
         rd,

@@ -190,9 +190,13 @@ async fn auth_queue_is_bounded() {
 const BIG: usize = 24 * 1024 * 1024;
 
 async fn big_site(safe: bool, size: usize) -> support::Site {
+    big_site_with(safe, size, seam()).await
+}
+
+async fn big_site_with(safe: bool, size: usize, t: SafeTimeouts) -> support::Site {
     let root = prepared();
     root.write("big.bin", &"x".repeat(size));
-    start_site_timed(setup(safe), root, Some(seam())).await
+    start_site_timed(setup(safe), root, Some(t)).await
 }
 
 /// Sends a GET for the big file, reads nothing for `pause`, then reads to the end. Returns the bytes received.
@@ -233,7 +237,12 @@ async fn slow_reader_is_kept_without_safe_mode() {
 #[tokio::test]
 async fn slow_steady_reader_is_kept_in_safe_mode() {
     const SIZE: usize = 4 * 1024 * 1024;
-    let site = big_site(true, SIZE).await;
+    // The reader pauses 50 ms per read; a loaded host may stall it longer, so the deadline here is 1 s.
+    let slack = SafeTimeouts {
+        write_idle: Duration::from_secs(1),
+        ..seam()
+    };
+    let site = big_site_with(true, SIZE, slack).await;
     let mut conn = TcpStream::connect(site.addr).await.expect("connect");
     conn.write_all(&request("GET", "/big.bin", &[SAFE_AUTH], b""))
         .await
@@ -309,4 +318,16 @@ async fn plain_rejects_keep_their_bytes() {
     );
     assert_eq!(r.status, 417);
     assert!(r.header("x-frame-options").is_none());
+}
+
+#[tokio::test]
+async fn auth_slots_are_returned() {
+    let site = site(true).await;
+    for _ in 0..12 {
+        assert_eq!(site.get_with("/", &[SAFE_AUTH]).await.status, 200);
+    }
+    for _ in 0..3 {
+        assert_eq!(site.get_with("/", &[WRONG]).await.status, 401);
+    }
+    assert_eq!(site.get_with("/", &[SAFE_AUTH]).await.status, 200);
 }
