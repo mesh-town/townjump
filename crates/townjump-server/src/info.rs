@@ -2,7 +2,7 @@
 // Related: server.rs (`HolesailServer::info`); the holesail facade adds `url`.
 use crate::server::Running;
 use townjump_dht::Dht;
-use townjump_jsval::JsValue;
+use townjump_jsval::{JsValue, Transport};
 use townjump_keys::z32;
 
 /// Server snapshot. The `state` and `protocol` strings are as in JS.
@@ -15,7 +15,7 @@ pub struct ServerInfo {
     pub secure: bool,
     pub port: JsValue,
     pub host: JsValue,
-    /// `udp` or `tcp` (by truthiness of `args.udp`).
+    /// `udp` or `tcp` (by truthiness of `args.udp`); `tcp+udp` for `--udp both`.
     pub protocol: &'static str,
     /// `hex(seed)` from `args.seed`.
     pub seed: Option<String>,
@@ -47,14 +47,13 @@ impl ServerInfo {
         key: String,
     ) -> Self {
         let args = &running.args;
-        let udp = args.udp.as_ref().is_some_and(JsValue::truthy);
         ServerInfo {
             kind: "server",
             state,
             secure: args.secure,
             port: args.port.clone(),
             host: args.host.clone(),
-            protocol: if udp { "udp" } else { "tcp" },
+            protocol: Transport::of(args.udp.as_ref()).label(),
             seed: args.seed_hex.clone(),
             key,
             public_key: z32::encode(&running.key_pair.public_key),

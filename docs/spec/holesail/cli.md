@@ -29,7 +29,7 @@ Each flag is checked only by the branches listed; unknown flags are silently ign
 | `--lookup <key>` | string | lookup | prints the DHT record and exits |
 | `--host <address>` | string | server, client, filemanager | server: the TARGET address (where to forward), default `127.0.0.1`; client: the address to listen on, default — from the DHT record, otherwise `127.0.0.1`. Without a value it becomes `true` and is not checked |
 | `--port <port>` | number | client, filemanager | client: the port to listen on (default — from the record, otherwise 8989); filemanager: the HTTP server port and the holesail target port, default 5409; ignored with `--live` (quirk 7) |
-| `--udp` | flag | server, client | UDP instead of TCP. The value `--udp=false` is the string `'false'`, truthy (quirk 6); the value goes into the DHT record as is. Filemanager: error |
+| `--udp` | flag | server, client | UDP instead of TCP. The value `--udp=false` is the string `'false'`, truthy (quirk 6); the value goes into the DHT record as is. Filemanager: error. townjump only: the value `--udp both` (exactly this string; `Both` is plain UDP) forwards TCP and UDP of one port with one key and stream tags ([pipe.md](pipe.md)); it works between townjump peers only, both sides log a WARN, `protocol` in `info` and `--lookup` is `tcp+udp`. `--help` does not list it |
 | `--public` | flag | server, filemanager, client | server and filemanager: `secure = !public` (public mode); CLIENT: `secure = public` — inverted (quirk 1). See [connection-string.md](connection-string.md) |
 | `--key <string>` | string | server, filemanager | a user-supplied secret / seed (≥32 characters without `--force`) |
 | `--force` | flag | validation | removes the minimum-length check of `--key` |

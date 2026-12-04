@@ -14,7 +14,7 @@ pub struct ClientInfo {
     pub port: JsValue,
     /// Final listen address.
     pub host: JsValue,
-    /// `udp` or `tcp` (by truthiness of the final `udp`).
+    /// `udp` or `tcp` (by truthiness of the final `udp`); `tcp+udp` when it is `both`.
     pub protocol: &'static str,
     /// `key: seed`: `z32(sha256(K))` in private mode, otherwise the server z32 key.
     pub key: String,

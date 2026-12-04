@@ -6,8 +6,8 @@ The command is `townjump`. Its help text and messages are byte-for-byte those of
 ## Commands
 
 ```
-townjump --live <port> [--host <address>] [--udp] [--public] [--key <key>]
-townjump --connect <key> [--host <address>] [--port <port>] [--udp] [--public]
+townjump --live <port> [--host <address>] [--udp [both]] [--public] [--key <key>]
+townjump --connect <key> [--host <address>] [--port <port>] [--udp [both]] [--public]
 townjump <key>                               # same as --connect <key>
 townjump --filemanager <dir> [--host <host>] [--port <port>] [--public]
             [--username <user>] [--password <pass>] [--role <admin|user>] [--safe-mode]
@@ -30,6 +30,7 @@ between runs.
 | `--host <address>` | Server: the local address to forward to (default `127.0.0.1`). Client: the address to listen on. |
 | `--port <port>` | Client: the local port to listen on (default `8989`, or the one the server advertises). File manager: the HTTP port (default `5409`). |
 | `--udp` | Forward UDP instead of TCP. Both sides must use it. |
+| `--udp both` | Forward TCP and UDP of one port with one key (townjump only; see below). |
 | `--key <key>` | Server: use a fixed secret instead of a random one, so the connection string survives restarts. At least 32 characters unless `--force` is given. |
 | `--force` | Drop the minimum-length check of `--key`. |
 | `--public` | Use a public key (see below). |
@@ -42,6 +43,36 @@ between runs.
 | `--save-nodes-every <seconds>` | With `--save-nodes`: interval between writes (default 300). |
 
 `townjump --help` prints the full text; `townjump --help filemanager` the file manager part.
+
+## TCP and UDP on one port (townjump only)
+
+Some services use one port number for both protocols, for example DNS on 53. `--udp both` (or `--udp=both`) serves
+both with one key:
+
+```
+townjump --live 53 --udp both          # server: forwards TCP and UDP to 127.0.0.1:53
+townjump hs://s000... --port 5353      # client: listens on TCP and UDP 127.0.0.1:5353
+```
+
+The server writes `"udp":"both"` and `"tagged":true` into its DHT record. A townjump client reads both and starts the
+mode by itself. Pass `--udp both` to the client only if it cannot read the record. Do not pass a plain `--udp` to a
+client of such a server: its streams have no tag, and the server closes them.
+
+Every DHT stream starts with one tag byte: `0x01` for a TCP connection, `0x02` for a UDP sender. The ordinary TCP
+bytes or UDP frames follow. The server reads the tag before it opens anything locally. It closes a stream that has no
+valid tag, or no tag within 30 seconds.
+
+Holesail does not send the tag. So a Holesail client cannot use a `--udp both` server, and a `--udp both` client cannot
+use a Holesail server. Both sides print this warning once:
+
+```
+--udp both works only between townjump peers; Holesail clients and servers cannot use it
+```
+
+The Holesail 2.4.4 server started with `--udp both` is a plain UDP server (it takes `both` as a true value). A townjump
+client reads its record as UDP, because the record has no `tagged` key.
+
+`townjump --help` does not list `--udp both`: the help text is kept byte for byte equal to Holesail's.
 
 ## Keys
 

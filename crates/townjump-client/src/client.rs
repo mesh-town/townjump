@@ -79,7 +79,7 @@ impl<D: Dht> HolesailClient<D> {
             secure: self.secure,
             port: merged.map_or(JsValue::Null, |m| m.port.clone()),
             host: merged.map_or(JsValue::Null, |m| m.host.clone()),
-            protocol: merged.map_or("tcp", |m| if m.udp { "udp" } else { "tcp" }),
+            protocol: merged.map_or("tcp", |m| m.transport.label()),
             key: self.key.clone(),
             public_key: z32::encode(&self.public_key),
         }
@@ -116,6 +116,9 @@ impl<D: Dht> HolesailClient<D> {
     }
 }
 
+#[cfg(test)]
+#[path = "both_tests.rs"]
+mod both_tests;
 #[cfg(test)]
 #[path = "connect_tests.rs"]
 mod connect_tests;

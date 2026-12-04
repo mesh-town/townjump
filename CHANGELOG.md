@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- New mode `--udp both`: TCP and UDP of one port with one key. Every DHT stream starts with a tag byte, and the server
+  record gets the key `"tagged":true`. The mode works between townjump peers only; both sides print a warning. `info`
+  and `--lookup` show the protocol `tcp+udp`. A record `"udp":"both"` without `tagged` stays plain UDP, so a Holesail
+  server started with `--udp both` still works with a townjump client. The other modes do not change.
+
 ## 0.1.41
 
 - Receive window with `recv_window_auto`: growth by pressure above 256 KiB is limited to four seconds of the reader's

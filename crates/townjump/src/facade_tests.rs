@@ -10,6 +10,8 @@ use tokio::time::timeout;
 use townjump_testkit::mock::{MockConfig, MockFactory, RecordFor, strip_untracked};
 use townjump_testkit::{Capture, fixed_random, vectors};
 
+#[path = "both_tests.rs"]
+mod both;
 #[path = "facade_calls_tests.rs"]
 mod calls;
 

@@ -107,6 +107,34 @@ mod found {
     }
 
     #[tokio::test]
+    async fn tagged_udp_both_gives_protocol_tcp_plus_udp_and_untagged_stays_udp() {
+        // `tagged` is the marker of a townjump `--udp both` server; Holesail has no such mode.
+        for (value, protocol) in [
+            (
+                r#"{"host":"127.0.0.1","udp":"both","port":53,"tagged":true}"#,
+                "tcp+udp",
+            ),
+            (r#"{"host":"127.0.0.1","udp":"both","port":53}"#, "udp"),
+        ] {
+            let factory = MockFactory::new();
+            publish(&factory, PUBLIC_PK, value, 1).await;
+            let got = within("ping", ping(&factory, PUBLIC_Z32))
+                .await
+                .expect("ping");
+            let tagged = value.contains("tagged");
+            let mut keys = vec![
+                ("host", text("127.0.0.1")),
+                ("udp", text("both")),
+                ("port", num(53.0)),
+            ];
+            if tagged {
+                keys.push(("tagged", JsValue::Bool(true)));
+            }
+            assert_eq!(got, Some(found_record(&keys, protocol)), "{value}");
+        }
+    }
+
+    #[tokio::test]
     async fn empty_object_record_gives_just_protocol_tcp() {
         let factory = MockFactory::new();
         publish(&factory, DERIVED_PK, "{}", 1).await;

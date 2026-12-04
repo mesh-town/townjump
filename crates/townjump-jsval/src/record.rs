@@ -16,7 +16,26 @@ pub fn record_json(
     udp: Option<&JsValue>,
     port: Option<&JsValue>,
 ) -> String {
-    let fields = [("host", host), ("udp", udp), ("port", port)];
+    stringify_fields([("host", host), ("udp", udp), ("port", port)])
+}
+
+/// Record of a `--udp both` server (townjump only): the keys of `record_json` and a last key `tagged: true`, which tells
+/// a townjump client that every stream starts with a tag byte.
+pub fn record_json_tagged(
+    host: Option<&JsValue>,
+    udp: Option<&JsValue>,
+    port: Option<&JsValue>,
+) -> String {
+    let tagged = JsValue::Bool(true);
+    stringify_fields([
+        ("host", host),
+        ("udp", udp),
+        ("port", port),
+        ("tagged", Some(&tagged)),
+    ])
+}
+
+fn stringify_fields<const N: usize>(fields: [(&str, Option<&JsValue>); N]) -> String {
     let present = fields
         .into_iter()
         .filter_map(|(k, v)| v.map(|v| (k.to_string(), v.clone())))

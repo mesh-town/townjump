@@ -57,6 +57,25 @@ Datagrams travel over the reliable ordered DHT stream as frames: `[length: 4 byt
 - **UDP client proxy, the sender stream's end:** `end` (FIN) does not remove the `clients` entry and writes no line; removal and DEBUG `Remote close for <id>` come only from the stream's `close`
   (`destroy`). Rust matches JS: the client is removed when the stream closes entirely, not on read EOF (Rust's reader EOF distinguishes a clean end from a break and an error).
 
+## TCP and UDP behind one key (townjump only)
+
+The mode `--udp both` serves TCP and UDP of one port number with one key. It changes the stream format, so it is not
+compatible with Holesail; the other modes stay as described above.
+
+- **Tag.** The first byte of every DHT stream says what the stream carries: `0x01` a TCP connection, `0x02` a UDP sender.
+  The rest of the stream is the TCP bytes or the UDP frames as described above. The tag is neither `0x00` (the first byte
+  of a Holesail UDP frame) nor printable ASCII nor `0x16` (TLS), so a Holesail peer is refused, not forwarded with a byte
+  missing.
+- **Client.** It listens on the TCP and the UDP port of the same number (with port `0` the UDP socket takes the port the
+  system gave to TCP). For each new DHT stream it writes the tag right after the connect and flushes it, so that a
+  service that speaks first (SSH, SMTP) is not left waiting. If the UDP bind fails, the TCP socket is closed and the
+  error is fatal.
+- **Server.** It reads the tag before it opens anything locally. A stream with an unknown tag, a stream that ends before
+  the tag, or a stream with no tag within 30 s is closed, and the server logs a WARN `Connection dropped: <reason>`.
+  A valid tag starts the TCP pipe or the UDP frame server of the same local port.
+- **Warning.** At start the server, and after the mode is chosen the client, log one WARN line:
+  `--udp both works only between townjump peers; Holesail clients and servers cannot use it`.
+
 ## What must not change in a port
 
 The frame format, the behavior "one DHT connection per TCP connection / per UDP sender", "one UDP socket per incoming connection" on the server, the TCP half-close, destruction of both sides on `error`/`close` of either. Not part of the contract (can be improved without losing wire compatibility): the absence of backpressure.

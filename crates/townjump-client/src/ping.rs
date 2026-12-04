@@ -2,7 +2,7 @@
 // Related: client.rs; the response is read by the holesail facade (`Holesail::lookup`).
 use crate::error::ClientError;
 use townjump_dht::{Dht, DhtFactory};
-use townjump_jsval::JsValue;
+use townjump_jsval::{JsValue, Transport};
 use townjump_keys::{KeysError, key_pair_from_seed, z32};
 
 /// Server record found by `ping`: the parsed JSON plus the added `protocol` key (`udp` or `tcp`), as in JS.
@@ -48,16 +48,14 @@ async fn attempt<D: Dht>(dht: &D, pk: [u8; 32]) -> Result<Option<JsValue>, Clien
     Ok(parsed.ok().map(with_protocol))
 }
 
-/// `result.protocol = result.udp ? 'udp' : 'tcp'`: for an object it is a key (in place if already present); for other values the assignment is invisible.
+/// `result.protocol = result.udp ? 'udp' : 'tcp'` (`tcp+udp` for `udp: "both"`, townjump only): for an object it is a key (in place if already present); for other values the assignment is invisible.
 fn with_protocol(value: JsValue) -> JsValue {
     let JsValue::Object(mut pairs) = value else {
         return value;
     };
-    let udp = pairs
-        .iter()
-        .find(|(k, _)| k == "udp")
-        .is_some_and(|(_, v)| v.truthy());
-    let protocol = JsValue::String(if udp { "udp" } else { "tcp" }.to_owned());
+    let field = |name: &str| pairs.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+    let protocol = Transport::of_record(field("udp"), field("tagged")).label();
+    let protocol = JsValue::String(protocol.to_owned());
     match pairs.iter_mut().find(|(k, _)| k == "protocol") {
         Some(slot) => slot.1 = protocol,
         None => pairs.push(("protocol".to_owned(), protocol)),

@@ -9,6 +9,7 @@ One mutable record per server, signed with the server's Ed25519 key (`keyPair`, 
 - Address in the DHT: `target = blake2b-256(publicKey)` (32 bytes, `crypto_generichash` without a key) — records are looked up by it on the nearest nodes. The signature covers `(seq, value)`; the hyperdht layer signs and verifies (`Persistent.signMutable`, `Persistent.verifyMutable`), holesail does not call them.
 - `seq` is an unsigned integer that grows with every change of the value.
 - `value` is the UTF-8 bytes of the string `JSON.stringify({ host, udp, port })` in THIS key order; keys with the value `undefined` do not reach the JSON. The values are as they came from the flags, without type coercion: `host` is the string of the server's target address (default `127.0.0.1`), `port` is a number from minimist, `udp` is `true`, `undefined` (no key), the string `'false'`, a number, etc. (quirk 5, quirk 6). Example: `{"host":"127.0.0.1","udp":true,"port":3000}`; without `--udp`: `{"host":"127.0.0.1","port":3000}`. For `--filemanager` — the filemanager's port and its host.
+- **townjump only: `--udp both`.** A townjump server started with `--udp both` writes `udp` as the string `both` and adds a fifth key `tagged: true` after `port`: `{"host":"127.0.0.1","udp":"both","port":53,"tagged":true}`. The marker says that every DHT stream starts with a tag byte ([pipe.md](pipe.md), «TCP and UDP behind one key»). Servers in the other modes write the record exactly as above, without `tagged`.
 - Size limit: the comment in the `put` code says 1 KB; the real check is done by the lower layer (not verified).
 - The record contains NEITHER the key NOR the secret `K`; in private mode the record address is derived from `sha256(K)`, so only someone who knows `K` can find the record.
 
@@ -54,3 +55,5 @@ Output and codes — [cli.md](cli.md) (the `--lookup` section), quirk 14. The al
 ## What the client does with the record
 
 Merging `port`/`host`/`udp` with the flags — [client.md](client.md) (quirk 11). The record is used ONLY by the client and `--lookup`: the server does not read it when accepting connections.
+
+townjump only: a client takes the `both` mode from the record only if `udp` is the string `both` **and** `tagged` is `true`. A record `"udp":"both"` without the marker comes from a Holesail server (where the string is just a truthy `udp`) and gives plain UDP, as in JS. The flag `--udp both` of the client overrides the record, as every other flag does. `--lookup` reports `protocol` = `tcp+udp` for a tagged record and `udp` for an untagged one.

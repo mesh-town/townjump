@@ -58,7 +58,7 @@ pub struct HolesailInfo {
     pub secure: bool,
     pub port: JsValue,
     pub host: JsValue,
-    /// `udp` or `tcp`.
+    /// `udp` or `tcp`; `tcp+udp` for `udp: "both"` (townjump only).
     pub protocol: &'static str,
     /// Server — `args.seed`; client in private mode — `hex(sha256(K))`.
     pub seed: Option<String>,

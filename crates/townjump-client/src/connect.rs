@@ -1,11 +1,14 @@
 // JS: holesail-client/index.js:HolesailClient.connect, handleTCP, handleUDP; order and merge as in client.md «connect(options)».
 // Related: client.rs (rest of the API). The local port is bound inside `connect`, a bind error goes to `Fatal`.
+// `--udp both` (townjump only): a TCP and a UDP proxy on the same port, every DHT stream starts with a tag
+// (townjump-pipe/src/mux.rs).
 use crate::{args::ConnectArgs, client::HolesailClient, error::ClientError};
 use std::{future::Future, io, pin::Pin, sync::Arc};
 use townjump_dht::{ConnectOpts, Dht, Duplex};
-use townjump_jsval::{JsValue, json, nullish, to_port};
+use townjump_jsval::{JsValue, Transport, json, nullish, to_port};
 use townjump_pipe::{
-    PipeStats, PiperOpts, TcpProxy, UdpProxy, create_tcp_proxy, create_udp_framed_proxy,
+    PipeStats, PiperOpts, StreamKind, TcpProxy, UdpProxy, create_tcp_proxy,
+    create_udp_framed_proxy, send_kind,
 };
 
 /// Result of merging the flags with the DHT record.
@@ -13,24 +16,29 @@ use townjump_pipe::{
 pub struct Merged {
     pub port: JsValue,
     pub host: JsValue,
-    pub udp: bool,
+    pub transport: Transport,
 }
 
 /// Local entry point of the client; closed in `destroy`.
 pub enum Proxy {
     Tcp(TcpProxy),
     Udp(UdpProxy),
+    /// `--udp both`: the same port number for TCP and UDP.
+    Both(TcpProxy, UdpProxy),
 }
 
 impl Proxy {
-    /// Stops accepting and waits until the socket is actually released.
+    /// Stops accepting and waits until the sockets are actually released.
     pub async fn close(self) {
-        let task = match self {
-            Proxy::Tcp(p) => p.task,
-            Proxy::Udp(p) => p.task,
+        let tasks = match self {
+            Proxy::Tcp(p) => vec![p.task],
+            Proxy::Udp(p) => vec![p.task],
+            Proxy::Both(tcp, udp) => vec![tcp.task, udp.task],
         };
-        task.abort();
-        let _ = task.await;
+        for task in tasks {
+            task.abort();
+            let _ = task.await;
+        }
     }
 }
 
@@ -73,10 +81,10 @@ impl<D: Dht> HolesailClient<D> {
 
     async fn start_proxy(&mut self, m: &Merged) -> Result<(), ClientError> {
         let listen = (m.host.to_js_string(), to_port(&m.port)?);
-        let bound = if m.udp {
-            self.bind_udp(&listen).await
-        } else {
-            self.bind_tcp(&listen).await
+        let bound = match m.transport {
+            Transport::Tcp => self.bind_tcp(&listen, None).await.map(Proxy::Tcp),
+            Transport::Udp => self.bind_udp(&listen, None).await.map(Proxy::Udp),
+            Transport::Both => self.bind_both(&listen).await,
         };
         match bound {
             Ok(proxy) => self.proxy = Some(proxy),
@@ -86,49 +94,89 @@ impl<D: Dht> HolesailClient<D> {
             }
         }
         self.state = Some("listening");
-        let suffix = if m.udp { " for UDP" } else { "" };
+        let suffix = match m.transport {
+            Transport::Tcp => "",
+            Transport::Udp => " for UDP",
+            Transport::Both => " for TCP and UDP",
+        };
         self.logger.info(&format!(
             "Proxy listening on {}:{}{suffix}",
             listen.0,
             m.port.to_js_string()
         ));
+        if m.transport == Transport::Both {
+            self.logger.warn(townjump_pipe::BOTH_WARNING);
+        }
         Ok(())
     }
 
-    async fn bind_tcp(&self, listen: &(String, u16)) -> io::Result<Proxy> {
+    /// TCP first; with port 0 the UDP socket takes the port the system gave to TCP. A UDP bind error releases TCP.
+    async fn bind_both(&self, listen: &(String, u16)) -> io::Result<Proxy> {
+        let tcp = self.bind_tcp(listen, Some(StreamKind::Tcp)).await?;
+        let udp_listen = (listen.0.clone(), tcp.local_addr.port());
+        match self.bind_udp(&udp_listen, Some(StreamKind::Udp)).await {
+            Ok(udp) => Ok(Proxy::Both(tcp, udp)),
+            Err(err) => {
+                Proxy::Tcp(tcp).close().await;
+                Err(err)
+            }
+        }
+    }
+
+    /// `tag`: `Some` in `--udp both` mode, written first into every new DHT stream.
+    async fn bind_tcp(
+        &self,
+        listen: &(String, u16),
+        tag: Option<StreamKind>,
+    ) -> io::Result<TcpProxy> {
         self.logger.debug("Handling TCP connection");
         let opts = PiperOpts {
             logger: Some(self.logger.clone()),
             on_destroy: None,
         };
-        let connect = self.connector(ConnectOpts {
-            reusable_socket: true,
-            ..Default::default()
-        });
+        let connect = self.connector(
+            ConnectOpts {
+                reusable_socket: true,
+                ..Default::default()
+            },
+            tag,
+        );
         let proxy = create_tcp_proxy(
             listen.clone(),
             connect,
             opts,
             Arc::new(PipeStats::default()),
         );
-        proxy.await.map(Proxy::Tcp)
+        proxy.await
     }
 
-    async fn bind_udp(&self, listen: &(String, u16)) -> io::Result<Proxy> {
+    async fn bind_udp(
+        &self,
+        listen: &(String, u16),
+        tag: Option<StreamKind>,
+    ) -> io::Result<UdpProxy> {
         self.logger.debug("Handling UDP connection");
-        let connect = self.connector(ConnectOpts::default());
-        let proxy = create_udp_framed_proxy(listen.clone(), connect, self.logger.clone());
-        proxy.await.map(Proxy::Udp)
+        let connect = self.connector(ConnectOpts::default(), tag);
+        create_udp_framed_proxy(listen.clone(), connect, self.logger.clone()).await
     }
 
-    /// `() => dht.connect(publicKey, opts)`: a new DHT connection for each local one.
-    fn connector(&self, opts: ConnectOpts) -> impl Fn() -> Link + Send + Sync + 'static {
+    /// `() => dht.connect(publicKey, opts)`: a new DHT connection for each local one; with `tag` the stream
+    /// starts with the tag byte.
+    fn connector(
+        &self,
+        opts: ConnectOpts,
+        tag: Option<StreamKind>,
+    ) -> impl Fn() -> Link + Send + Sync + 'static {
         let (dht, key) = (self.dht.clone(), self.public_key);
         move || {
             let (dht, opts) = (dht.clone(), opts.clone());
             Box::pin(async move {
                 let conn = dht.connect(key, opts).await.map_err(io::Error::other)?;
-                Ok(conn.stream)
+                let mut stream = conn.stream;
+                if let Some(kind) = tag {
+                    send_kind(&mut stream, kind).await?;
+                }
+                Ok(stream)
             })
         }
     }
@@ -138,11 +186,14 @@ impl<D: Dht> HolesailClient<D> {
 fn merge(args: &ConnectArgs, data: &JsValue) -> Result<Merged, ClientError> {
     let port = nullish(args.port.as_ref(), data.get("port")?);
     let host = nullish(args.host.as_ref(), data.get("host")?);
-    let udp = nullish(args.udp.as_ref(), data.get("udp")?);
+    let transport = match nullish(args.udp.as_ref(), None) {
+        Some(flag) => Transport::of(Some(flag)),
+        None => Transport::of_record(data.get("udp")?, data.get("tagged")?),
+    };
     Ok(Merged {
         port: port.cloned().unwrap_or(JsValue::Number(8989.0)),
         host: host.cloned().unwrap_or(JsValue::String("127.0.0.1".into())),
-        udp: udp.is_some_and(JsValue::truthy),
+        transport,
     })
 }
 

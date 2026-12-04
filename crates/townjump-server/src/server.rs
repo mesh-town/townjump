@@ -131,6 +131,9 @@ pub(crate) fn key_of<D: Dht>(running: &Running<D>) -> String {
 }
 
 #[cfg(test)]
+#[path = "both_tests.rs"]
+mod both_tests;
+#[cfg(test)]
 #[path = "data_tests.rs"]
 mod data_tests;
 #[cfg(test)]

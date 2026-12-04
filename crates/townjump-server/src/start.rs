@@ -4,7 +4,7 @@ use crate::server::{HolesailServer, Running, key_of};
 use crate::{args::ServerArgs, error::ServerError, listen::listen_now, record, refresh, seed};
 use std::sync::Arc;
 use townjump_dht::{Dht, Firewall, KeyPair, ServerOpts};
-use townjump_jsval::record_json;
+use townjump_jsval::{Transport, record_json, record_json_tagged};
 use townjump_keys::{fingerprint, key_pair_from_seed};
 
 impl<D: Dht> HolesailServer<D> {
@@ -32,8 +32,13 @@ impl<D: Dht> HolesailServer<D> {
             .tasks
             .push(tokio::spawn(self.acceptor(&running).run(incoming)));
         let data = self.record(&running);
+        let both = Transport::of(running.args.udp.as_ref()) == Transport::Both;
         self.running = Some(running);
-        self.publish_first(data).await
+        self.publish_first(data).await?;
+        if both {
+            self.logger.warn(townjump_pipe::BOTH_WARNING);
+        }
+        Ok(())
     }
 
     fn server_opts(&self, secure: bool, key_pair: &KeyPair) -> ServerOpts {
@@ -70,18 +75,21 @@ impl<D: Dht> HolesailServer<D> {
 
     fn acceptor(&self, running: &Running<D>) -> Acceptor {
         let args = &running.args;
-        let udp = args.udp.as_ref().is_some_and(|v| v.truthy());
         Acceptor::new(
             self.logger.clone(),
             args.host.clone(),
             args.port.clone(),
-            udp,
+            Transport::of(args.udp.as_ref()),
         )
     }
 
     fn record(&self, running: &Running<D>) -> String {
         let args = &running.args;
-        let data = record_json(Some(&args.host), args.udp.as_ref(), Some(&args.port));
+        let fields = (Some(&args.host), args.udp.as_ref(), Some(&args.port));
+        let data = match Transport::of(args.udp.as_ref()) {
+            Transport::Both => record_json_tagged(fields.0, fields.1, fields.2),
+            _ => record_json(fields.0, fields.1, fields.2),
+        };
         self.logger
             .debug(&format!("Initializing DHT with host info: {data}"));
         data

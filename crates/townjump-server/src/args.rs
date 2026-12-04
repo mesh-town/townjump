@@ -13,6 +13,7 @@ pub struct ServerArgs {
     pub seed_hex: Option<String>,
     /// Private mode (`args.secure === true`).
     pub secure: bool,
-    /// Value of the `--udp` flag as is; its truthiness selects the TCP/UDP branch.
+    /// Value of the `--udp` flag as is; its truthiness selects the TCP/UDP branch. The string `both` (townjump only)
+    /// forwards TCP and UDP to the same port; see `townjump_jsval::Transport`.
     pub udp: Option<JsValue>,
 }
