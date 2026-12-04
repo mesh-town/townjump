@@ -85,6 +85,36 @@ pub(crate) fn same_origin(origin: &str, host: Option<&str>) -> bool {
 }
 
 /// Response instead of a JS crash: `400`, the connection is closed (`keep = false` at the caller).
+/// `--safe-mode`: headers on every response.
+const HARDENING: [(&str, &str); 2] = [
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+];
+
+/// The one place that adds the `--safe-mode` headers (`conn.rs` calls it for every response it builds).
+pub(crate) fn harden(cfg: &Config, r: &mut Response) {
+    if cfg.safe() {
+        r.headers.extend(
+            HARDENING
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
+    }
+}
+
+/// Same for a raw reject head (408, 431, 400): the headers go before the blank line.
+pub(crate) fn reject_head(cfg: &Config, raw: &'static [u8]) -> Vec<u8> {
+    let mut out = raw.to_vec();
+    if cfg.safe() && out.ends_with(b"\r\n\r\n") {
+        out.truncate(out.len() - 2);
+        for (k, v) in HARDENING {
+            out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
+        }
+        out.extend_from_slice(b"\r\n");
+    }
+    out
+}
+
 pub(crate) fn bad_request() -> Response {
     Response {
         status: 400,

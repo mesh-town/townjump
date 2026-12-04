@@ -4,7 +4,7 @@ use crate::http::head::{HeadRead, Reject, RequestHead, read_head};
 use crate::http::response::{
     Body, CONTINUE, Response, reject_bytes, write_response, write_response_for,
 };
-use crate::idle::IdleRead;
+use crate::idle::{IdleRead, IdleWrite};
 use crate::opts::Config;
 use crate::route::{Outcome, Step, admit, get::handle_get, post::handle_post, safe};
 use std::sync::Arc;
@@ -22,6 +22,10 @@ pub(crate) const SAFE_HEADERS_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const SAFE_BODY_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 /// `--safe-mode`: ceiling for a whole request body (a slow upload of 10 MiB must fit).
 pub(crate) const SAFE_BODY_TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
+/// `--safe-mode`: a response write that makes no progress this long closes the connection.
+pub(crate) const SAFE_WRITE_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+/// `--safe-mode`: a failed login is answered no sooner than this after the previous failed login of the server.
+pub(crate) const SAFE_AUTH_FAIL_DELAY: Duration = Duration::from_secs(1);
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(5);
 /// livefiles maxRequestSize: 10 MiB.
 const MAX_BODY: usize = 10 * 1024 * 1024;
@@ -32,6 +36,10 @@ pub(crate) struct Limits {
     pub headers: Duration,
     pub body_total: Duration,
     pub idle: Option<Duration>,
+    /// Longest stall of a response write; `None` outside `--safe-mode`.
+    pub write_idle: Option<Duration>,
+    /// Pause before a 401 for a wrong password; zero outside `--safe-mode`.
+    pub auth_fail_delay: Duration,
 }
 
 impl Limits {
@@ -40,6 +48,8 @@ impl Limits {
             headers: HEADERS_TIMEOUT,
             body_total: REQUEST_TIMEOUT,
             idle: None,
+            write_idle: None,
+            auth_fail_delay: Duration::ZERO,
         }
     }
 
@@ -48,6 +58,8 @@ impl Limits {
             headers: SAFE_HEADERS_TIMEOUT,
             body_total: SAFE_BODY_TOTAL_TIMEOUT,
             idle: Some(SAFE_BODY_IDLE_TIMEOUT),
+            write_idle: Some(SAFE_WRITE_IDLE_TIMEOUT),
+            auth_fail_delay: SAFE_AUTH_FAIL_DELAY,
         }
     }
 }
@@ -58,6 +70,8 @@ pub struct SafeTimeouts {
     pub headers: Duration,
     pub idle: Duration,
     pub total: Duration,
+    pub write_idle: Duration,
+    pub auth_fail_delay: Duration,
 }
 
 impl Default for SafeTimeouts {
@@ -66,6 +80,8 @@ impl Default for SafeTimeouts {
             headers: SAFE_HEADERS_TIMEOUT,
             idle: SAFE_BODY_IDLE_TIMEOUT,
             total: SAFE_BODY_TOTAL_TIMEOUT,
+            write_idle: SAFE_WRITE_IDLE_TIMEOUT,
+            auth_fail_delay: SAFE_AUTH_FAIL_DELAY,
         }
     }
 }
@@ -142,7 +158,10 @@ impl Conn {
         if r == Reject::Drop {
             return;
         }
-        let _ = self.wr.write_all(reject_bytes(r)).await;
+        let _ = self
+            .wr
+            .write_all(&safe::reject_head(&self.cfg, reject_bytes(r)))
+            .await;
     }
 
     /// false — close the connection (other Expect -> 417).
@@ -156,12 +175,13 @@ impl Conn {
             }
             return true;
         }
-        let resp = Response {
+        let mut resp = Response {
             status: 417,
             reason: None,
             headers: Vec::new(),
             body: Body::Empty,
         };
+        safe::harden(&self.cfg, &mut resp);
         let _ = write_response(&mut self.wr, resp, false, head.minor == 0).await;
         false
     }
@@ -179,6 +199,7 @@ impl Conn {
                 None => return false,
             },
         };
+        let outcome = self.after_failed_auth(&head, outcome).await;
         let keep = wants_keep_alive(&head);
         let head_only = head.method == "HEAD";
         self.finish(
@@ -188,6 +209,22 @@ impl Conn {
             drain.then_some(fr),
         )
         .await
+    }
+
+    /// `--safe-mode`: a 401 for a request that carried `Authorization` waits for the server-wide gate. The gate is held
+    /// during the pause, so failed logins leave at most one per `auth_fail_delay`. No header (the first browser
+    /// request) and a right password pass without a pause.
+    async fn after_failed_auth(&self, head: &RequestHead, outcome: Outcome) -> Outcome {
+        let denied = matches!(&outcome, Outcome::Reply(r) if r.status == 401);
+        let given = head
+            .headers
+            .get("authorization")
+            .is_some_and(|h| !h.is_empty());
+        if self.cfg.safe() && denied && given {
+            let _gate = self.cfg.auth_gate.lock().await;
+            tokio::time::sleep(self.cfg.limits.auth_fail_delay).await;
+        }
+        outcome
     }
 
     /// None — the connection is closed or the response was already sent (408).
@@ -248,12 +285,14 @@ impl Conn {
 
     async fn reply(
         &mut self,
-        r: Response,
+        mut r: Response,
         keep: bool,
         (http10, head_only): (bool, bool),
         drain: Option<Framing>,
     ) -> bool {
-        match write_response_for(&mut self.wr, r, keep, http10, head_only).await {
+        safe::harden(&self.cfg, &mut r);
+        let mut wr = IdleWrite::new(&mut self.wr, self.cfg.limits.write_idle);
+        match write_response_for(&mut wr, r, keep, http10, head_only).await {
             Ok(true) => {}
             _ => return false,
         }

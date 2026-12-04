@@ -109,7 +109,7 @@ async fn entry_row(full: &str, url: &str, e: &Entry, safe_root: Option<&Path>) -
     ))
 }
 
-/// `access(R_OK)`: a directory is readable, a regular file opens. FIFO, socket and device
+/// A directory is readable if it lists, a regular file if `access(R_OK)` allows it. FIFO, socket and device
 /// are not opened (open on a FIFO blocks until a writer appears): permission bits decide.
 async fn readable(path: &str, is_dir: bool) -> bool {
     if is_dir {
@@ -119,9 +119,22 @@ async fn readable(path: &str, is_dir: bool) -> bool {
         return false;
     };
     if meta.is_file() {
-        return tokio::fs::File::open(path).await.is_ok();
+        return file_readable(path).await;
     }
     other_readable(&meta)
+}
+
+/// A regular file: `access(R_OK)` on unix (no `open`, so no descriptor and no wait); Windows opens it.
+#[cfg(unix)]
+async fn file_readable(path: &str) -> bool {
+    let path = path.to_owned();
+    let check = move || rustix::fs::access(path.as_str(), rustix::fs::Access::READ_OK).is_ok();
+    tokio::task::spawn_blocking(check).await.unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+async fn file_readable(path: &str) -> bool {
+    tokio::fs::File::open(path).await.is_ok()
 }
 
 #[cfg(unix)]

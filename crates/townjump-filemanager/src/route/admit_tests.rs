@@ -13,6 +13,7 @@ fn cfg(win_rules: bool, safe: bool) -> Config {
         safe_root: safe.then(|| "/srv/share".into()),
         win_rules,
         limits: crate::conn::Limits::plain(),
+        auth_gate: tokio::sync::Mutex::new(()),
     }
 }
 

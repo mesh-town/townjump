@@ -14,6 +14,7 @@ fn cfg(root: &str, admin: bool) -> Config {
         safe_root: None,
         win_rules: false,
         limits: crate::conn::Limits::plain(),
+        auth_gate: tokio::sync::Mutex::new(()),
     }
 }
 

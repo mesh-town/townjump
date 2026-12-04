@@ -24,6 +24,7 @@ fn short() -> SafeTimeouts {
         headers: Duration::from_millis(800),
         idle: Duration::from_millis(800),
         total: Duration::from_secs(8),
+        ..SafeTimeouts::default()
     }
 }
 
@@ -209,6 +210,7 @@ fn ceiling() -> SafeTimeouts {
         headers: Duration::from_millis(800),
         idle: Duration::from_millis(800),
         total: Duration::from_secs(2),
+        ..SafeTimeouts::default()
     }
 }
 

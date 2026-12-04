@@ -63,6 +63,8 @@ pub(crate) struct Config {
     pub win_rules: bool,
     /// Header, body and idle deadlines; the `--safe-mode` set is much shorter.
     pub limits: crate::conn::Limits,
+    /// `--safe-mode`: held for the whole pause after a failed login, one failed login at a time.
+    pub auth_gate: tokio::sync::Mutex<()>,
 }
 
 impl Config {
@@ -105,6 +107,7 @@ pub(crate) fn config(opts: FilemanagerOpts) -> Result<Config, FilemanagerError> 
         } else {
             crate::conn::Limits::plain()
         },
+        auth_gate: tokio::sync::Mutex::new(()),
     })
 }
 
