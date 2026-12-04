@@ -129,6 +129,12 @@ A server answers multicast probes on the local network, and a client probes in p
 on the same network therefore connect directly, even without internet access. It is on by default; set
 `TOWNJUMP_LAN_DISCOVERY=0` to turn it off. Firewalls may block the probes, see below.
 
+## Memory
+
+Each TCP connection through the tunnel is one stream. If the program that reads a stream stops reading, the
+receiving side holds up to 4 MiB of unread data for that stream (about 5 MiB of process memory). There is no limit
+for the whole process: 20 stopped streams use about 100 MB. The memory is released when the stream closes.
+
 ## Environment variables
 
 | Variable | Meaning |
