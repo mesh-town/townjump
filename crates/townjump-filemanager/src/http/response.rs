@@ -200,6 +200,7 @@ pub(crate) fn reason(code: u16) -> &'static str {
         413 => "Payload Too Large",
         416 => "Range Not Satisfiable",
         417 => "Expectation Failed",
+        429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         _ => "Unknown",

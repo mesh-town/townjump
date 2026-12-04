@@ -1,5 +1,6 @@
-use super::*;
+use crate::limits::Limits;
 use crate::opts::{FilemanagerOpts, config};
+use std::time::Duration;
 use townjump_jsval::JsValue;
 
 fn opts(safe: bool) -> FilemanagerOpts {

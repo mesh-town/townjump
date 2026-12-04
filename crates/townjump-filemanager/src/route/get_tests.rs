@@ -71,8 +71,9 @@ mod safe {
             on_fatal: None,
             safe_root: Some(canon),
             win_rules: false,
-            limits: crate::conn::Limits::plain(),
+            limits: crate::limits::Limits::plain(),
             auth_gate: tokio::sync::Mutex::new(()),
+            auth_inside: std::sync::atomic::AtomicUsize::new(0),
         };
         let got = serve_file(&root.join("peek").to_string_lossy(), None, &cfg).await;
         let _ = std::fs::remove_dir_all(&base);

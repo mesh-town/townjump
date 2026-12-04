@@ -62,9 +62,11 @@ pub(crate) struct Config {
     /// Windows path-name rules are active (`cfg!(windows)`; tests set it by hand).
     pub win_rules: bool,
     /// Header, body and idle deadlines; the `--safe-mode` set is much shorter.
-    pub limits: crate::conn::Limits,
+    pub limits: crate::limits::Limits,
     /// `--safe-mode`: held for the whole pause after a failed login, one failed login at a time.
     pub auth_gate: tokio::sync::Mutex<()>,
+    /// `--safe-mode`: logins now in the gate (holder and waiters).
+    pub auth_inside: std::sync::atomic::AtomicUsize,
 }
 
 impl Config {
@@ -103,11 +105,12 @@ pub(crate) fn config(opts: FilemanagerOpts) -> Result<Config, FilemanagerError> 
         safe_root,
         win_rules: cfg!(windows),
         limits: if safe {
-            crate::conn::Limits::safe()
+            crate::limits::Limits::safe()
         } else {
-            crate::conn::Limits::plain()
+            crate::limits::Limits::plain()
         },
         auth_gate: tokio::sync::Mutex::new(()),
+        auth_inside: std::sync::atomic::AtomicUsize::new(0),
     })
 }
 
