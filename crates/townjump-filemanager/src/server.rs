@@ -67,7 +67,6 @@ impl Filemanager {
                 headers: t.headers,
                 body_total: t.total,
                 idle: Some(t.idle),
-                write_idle: Some(t.write_idle),
                 auth_fail_delay: t.auth_fail_delay,
             };
         }

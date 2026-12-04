@@ -4,9 +4,9 @@ use crate::http::head::{HeadRead, Reject, RequestHead, read_head};
 use crate::http::response::{
     Body, CONTINUE, Response, reject_bytes, write_response, write_response_for,
 };
-use crate::idle::{IdleRead, IdleWrite};
+use crate::idle::IdleRead;
 use crate::limits::KEEP_ALIVE;
-use crate::login_gate::{AuthSlot, prepare_socket, too_many_logins};
+use crate::login_gate::{AuthSlot, too_many_logins};
 use crate::opts::Config;
 use crate::route::{Outcome, Step, admit, get::handle_get, post::handle_post, safe};
 use std::sync::Arc;
@@ -27,7 +27,7 @@ struct Conn {
 }
 
 pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
-    prepare_socket(&stream, &cfg);
+    let _ = stream.set_nodelay(true);
     let (rd, wr) = stream.into_split();
     let mut conn = Conn {
         rd,
@@ -39,11 +39,6 @@ pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
     let mut first = Some(Instant::now() + conn.cfg.limits.headers);
     while conn.next_request(first.take()).await {}
     let _ = conn.wr.shutdown().await;
-}
-
-/// One place that builds the response writer: the write deadline of the mode, none outside it.
-fn out<'a>(wr: &'a mut OwnedWriteHalf, cfg: &Config) -> IdleWrite<'a, OwnedWriteHalf> {
-    IdleWrite::new(wr, cfg.limits.write_idle)
 }
 
 /// Decision point: a JS crash -> `on_fatal` call; under `--safe-mode` a 400 (`safe::bad_request`) instead of a crash.
@@ -97,7 +92,7 @@ impl Conn {
             return;
         }
         let bytes = safe::reject_head(&self.cfg, reject_bytes(r));
-        let _ = out(&mut self.wr, &self.cfg).write_all(&bytes).await;
+        let _ = self.wr.write_all(&bytes).await;
     }
 
     /// false — close the connection (other Expect -> 417).
@@ -107,10 +102,7 @@ impl Conn {
         };
         if value.eq_ignore_ascii_case("100-continue") {
             if head.minor == 1 {
-                return out(&mut self.wr, &self.cfg)
-                    .write_all(CONTINUE)
-                    .await
-                    .is_ok();
+                return self.wr.write_all(CONTINUE).await.is_ok();
             }
             return true;
         }
@@ -121,13 +113,7 @@ impl Conn {
             body: Body::Empty,
         };
         safe::harden(&self.cfg, &mut resp);
-        let _ = write_response(
-            &mut out(&mut self.wr, &self.cfg),
-            resp,
-            false,
-            head.minor == 0,
-        )
-        .await;
+        let _ = write_response(&mut self.wr, resp, false, head.minor == 0).await;
         false
     }
 
@@ -241,15 +227,7 @@ impl Conn {
         drain: Option<Framing>,
     ) -> bool {
         safe::harden(&self.cfg, &mut r);
-        match write_response_for(
-            &mut out(&mut self.wr, &self.cfg),
-            r,
-            keep,
-            http10,
-            head_only,
-        )
-        .await
-        {
+        match write_response_for(&mut self.wr, r, keep, http10, head_only).await {
             Ok(true) => {}
             _ => return false,
         }

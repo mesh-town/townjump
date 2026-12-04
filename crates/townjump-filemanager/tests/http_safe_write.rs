@@ -1,4 +1,4 @@
-//! `--safe-mode`: headers on every response, the pause after a wrong password, the write deadline.
+//! `--safe-mode`: headers on every response, the pause after a wrong password.
 mod support;
 
 use std::time::{Duration, Instant};
@@ -24,7 +24,6 @@ fn setup(safe: bool) -> Setup {
 fn seam() -> SafeTimeouts {
     SafeTimeouts {
         headers: Duration::from_millis(300),
-        write_idle: Duration::from_millis(300),
         auth_fail_delay: DELAY,
         ..SafeTimeouts::default()
     }
@@ -190,13 +189,9 @@ async fn auth_queue_is_bounded() {
 const BIG: usize = 24 * 1024 * 1024;
 
 async fn big_site(safe: bool, size: usize) -> support::Site {
-    big_site_with(safe, size, seam()).await
-}
-
-async fn big_site_with(safe: bool, size: usize, t: SafeTimeouts) -> support::Site {
     let root = prepared();
     root.write("big.bin", &"x".repeat(size));
-    start_site_timed(setup(safe), root, Some(t)).await
+    start_site_timed(setup(safe), root, Some(seam())).await
 }
 
 /// Sends a GET for the big file, reads nothing for `pause`, then reads to the end. Returns the bytes received.
@@ -221,45 +216,10 @@ async fn read_late(site: &support::Site, auth: (&str, &str), pause: Duration) ->
 }
 
 #[tokio::test]
-async fn slow_reader_is_cut_in_safe_mode() {
-    let site = big_site(true, BIG).await;
-    let got = read_late(&site, SAFE_AUTH, Duration::from_secs(1)).await;
-    assert!(got < BIG, "the whole file arrived: {got}");
-}
-
-#[tokio::test]
 async fn slow_reader_is_kept_without_safe_mode() {
     let site = big_site(false, BIG).await;
     let got = read_late(&site, ADMIN_AUTH, Duration::from_millis(900)).await;
     assert!(got > BIG, "cut after {got} bytes");
-}
-
-#[tokio::test]
-async fn slow_steady_reader_is_kept_in_safe_mode() {
-    const SIZE: usize = 4 * 1024 * 1024;
-    // The reader pauses 50 ms per read; a loaded host may stall it longer, so the deadline here is 1 s.
-    let slack = SafeTimeouts {
-        write_idle: Duration::from_secs(1),
-        ..seam()
-    };
-    let site = big_site_with(true, SIZE, slack).await;
-    let mut conn = TcpStream::connect(site.addr).await.expect("connect");
-    conn.write_all(&request("GET", "/big.bin", &[SAFE_AUTH], b""))
-        .await
-        .expect("send");
-    let mut got = 0;
-    let mut buf = vec![0u8; 64 * 1024];
-    let all = async {
-        loop {
-            sleep(Duration::from_millis(50)).await;
-            match conn.read(&mut buf).await {
-                Ok(n) if n > 0 => got += n,
-                _ => break,
-            }
-        }
-    };
-    timeout(Duration::from_secs(30), all).await.expect("no end");
-    assert!(got > SIZE, "cut after {got} bytes");
 }
 
 /// Raw bytes of the answer to `bytes` on a fresh connection (the server closes after the reject).
