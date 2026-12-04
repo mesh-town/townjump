@@ -54,6 +54,46 @@ impl Transport {
     }
 }
 
+/// Why the client uses another mode than its flag asks for (the texts are in `townjump-client`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientNotice {
+    /// The flag asks for TCP and UDP, the server forwards TCP only.
+    ServerTcpOnly,
+    /// The flag asks for TCP and UDP, the server forwards UDP only.
+    ServerUdpOnly,
+    /// The server forwards TCP and UDP (`tagged` record), the client flag is not `both`.
+    ServerBoth,
+}
+
+/// townjump extension: the mode of a client from its `udp` flag and the DHT record. A record that says so
+/// clearly (`"udp":"both"` with `tagged: true`) wins over the flag. Otherwise the flag `both` follows a plain
+/// TCP or UDP record, and wins when there is no record, or the record is `"udp":"both"` without `tagged` (a
+/// Holesail server, or a server that tags its streams: they look the same). In the other cells the flag wins
+/// over the record (`options.udp ?? dhtData.udp`, as in Holesail). `has_record`: the record has a `port`.
+pub fn client_transport(
+    flag: Option<&JsValue>,
+    udp: Option<&JsValue>,
+    tagged: Option<&JsValue>,
+    has_record: bool,
+) -> (Transport, Option<ClientNotice>) {
+    let from_record = Transport::of_record(udp, tagged);
+    if from_record == Transport::Both {
+        let ignored = flag.is_some() && Transport::of(flag) != Transport::Both;
+        return (Transport::Both, ignored.then_some(ClientNotice::ServerBoth));
+    }
+    let Some(flag) = flag else {
+        return (from_record, None);
+    };
+    if Transport::of(Some(flag)) != Transport::Both {
+        return (Transport::of(Some(flag)), None);
+    }
+    match (has_record, Transport::of(udp)) {
+        (true, Transport::Tcp) => (Transport::Tcp, Some(ClientNotice::ServerTcpOnly)),
+        (true, Transport::Udp) => (Transport::Udp, Some(ClientNotice::ServerUdpOnly)),
+        _ => (Transport::Both, None),
+    }
+}
+
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod tests;

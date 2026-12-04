@@ -187,3 +187,84 @@ async fn both_close_releases_tcp_and_udp() {
     std::net::TcpListener::bind(("127.0.0.1", port)).expect("TCP port is still held");
     std::net::UdpSocket::bind(("127.0.0.1", port)).expect("UDP port is still held");
 }
+
+fn flagged(flag: &str) -> ConnectArgs {
+    ConnectArgs {
+        udp: Some(text(flag)),
+        ..ConnectArgs::default()
+    }
+}
+
+fn warn_count(f: &Fixture, text: &str) -> usize {
+    let warning = format!("[WARN] {text}");
+    f.lines().iter().filter(|l| **l == warning).count()
+}
+
+#[tokio::test]
+async fn client_with_both_flag_follows_a_tcp_record() {
+    let port = free_both_port();
+    let record = format!(r#"{{"host":"127.0.0.1","port":{port}}}"#);
+    let mut f = setup(Opts::record(record)).await;
+    f.connect_ok(flagged("both")).await;
+    f.wait_listening().await;
+    assert_eq!(f.info().protocol, "tcp");
+    let notice = "the server forwards TCP only; the client ignores --tcp --udp";
+    assert_eq!(warn_count(&f, notice), 1, "{:?}", f.lines());
+    assert_eq!(warn_count(&f, townjump_pipe::BOTH_WARNING), 0);
+    assert_eq!(f.client.notice(), Some(notice));
+    let mut server = remote(&f.factory, PUBLIC_PK).await;
+    let mut client = tcp_connect(port).await;
+    client.write_all(b"ping").await.expect("write");
+    let mut conn = server.next().await;
+    assert_eq!(read_n(&mut conn.stream, 4).await, b"ping");
+}
+
+#[tokio::test]
+async fn client_with_udp_flag_uses_both_for_a_tagged_record() {
+    let port = free_both_port();
+    let mut f = setup(both_record(port)).await;
+    f.connect_ok(flagged_true()).await;
+    f.wait_listening().await;
+    assert_eq!(f.info().protocol, "tcp+udp");
+    let notice = "the server forwards TCP and UDP; the client ignores its --udp flag and uses both";
+    assert_eq!(warn_count(&f, notice), 1, "{:?}", f.lines());
+    let mut server = remote(&f.factory, PUBLIC_PK).await;
+    let socket = udp_socket().await;
+    socket
+        .send_to(b"hello", ("127.0.0.1", port))
+        .await
+        .expect("send_to");
+    let mut conn = server.next().await;
+    assert_eq!(read_n(&mut conn.stream, 10).await, b"\x02\0\0\0\x05hello");
+}
+
+fn flagged_true() -> ConnectArgs {
+    ConnectArgs {
+        udp: Some(townjump_jsval::JsValue::Bool(true)),
+        ..ConnectArgs::default()
+    }
+}
+
+#[tokio::test]
+async fn client_with_both_flag_and_no_record_uses_both() {
+    for record in [
+        None,
+        Some(r#"{"host":"127.0.0.1","udp":"both","port":PORT}"#),
+    ] {
+        let port = free_both_port();
+        let opts = record.map_or_else(Opts::default, |r| {
+            Opts::record(r.replace("PORT", &port.to_string()))
+        });
+        let mut f = setup(opts).await;
+        let args = ConnectArgs {
+            port: Some(townjump_jsval::JsValue::Number(f64::from(port))),
+            ..flagged("both")
+        };
+        f.connect_ok(args).await;
+        f.wait_listening().await;
+        assert_eq!(f.info().protocol, "tcp+udp");
+        assert_eq!(f.client.notice(), None);
+        let lines = f.lines().join("\n");
+        assert!(!lines.contains("the client ignores"), "{lines}");
+    }
+}

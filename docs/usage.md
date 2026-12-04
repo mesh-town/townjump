@@ -56,7 +56,8 @@ townjump hs://s000... --port 5353      # client: listens on TCP and UDP 127.0.0.
 
 The server writes `"udp":"both"` and `"tagged":true` into its DHT record. A townjump client reads both and starts the
 mode by itself, so give the client no flag. Do not pass a plain `--udp` to a client of such a server: its streams have
-no tag, and the server closes them. `--tcp` alone changes nothing: TCP is the default.
+no tag, and the server closes them: the client ignores `--udp`, uses both and prints a notice. A client with `--tcp --udp` against a server that forwards only TCP or only UDP follows the server and prints a notice. `--tcp` alone changes nothing: TCP is the default.
+Against a server that writes `"udp":"both"` without `tagged`, the client needs `--tcp --udp`: without the flag it takes the record for plain UDP.
 
 Put the key first, or use `--connect <key>`. A flag before the key, as in `--tcp --udp <key>`, takes the key as its
 value, and townjump prints the general help. `--udp both` is the older spelling of the same mode and still works.
@@ -66,14 +67,14 @@ bytes or UDP frames follow. The server reads the tag before it opens anything lo
 valid tag, or no tag within 30 seconds.
 
 Holesail does not send the tag. So a Holesail client cannot use a `--tcp --udp` server, and a townjump client of this mode cannot
-use a Holesail server. The banner shows `TCP+UDP`. With `--log`, both sides also print this warning once:
+use a Holesail server. The banner shows `TCP+UDP`, and both sides print this warning once in yellow, with or without `--log`:
 
 ```
 TCP+UDP mode (--tcp --udp) works only between townjump peers; Holesail clients and servers cannot use it
 ```
 
-The Holesail 2.4.4 server ignores `--tcp`, so `--tcp --udp` gives a plain UDP server there (and `--udp both` too: it takes `both` as a true value). A townjump
-client reads its record as UDP, because the record has no `tagged` key.
+The Holesail 2.4.4 server ignores `--tcp`, so `--tcp --udp` gives a plain UDP server there (and `--udp both` too:
+it takes `both` as a true value). A townjump client reads its record as UDP, because the record has no `tagged` key.
 
 `townjump --help` does not list `--tcp`: the help text is kept byte for byte equal to Holesail's.
 

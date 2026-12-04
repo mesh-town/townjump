@@ -157,6 +157,14 @@ impl<F: DhtFactory> Holesail<F> {
         }
     }
 
+    /// townjump only: the text of a client notice (the server record does not match the `udp` flag), if any.
+    pub fn client_notice(&self) -> Option<&'static str> {
+        match &self.node {
+            Some(Node::Client(client)) => client.notice(),
+            _ => None,
+        }
+    }
+
     pub fn info(&self) -> HolesailInfo {
         match &self.node {
             Some(Node::Server(server)) => self.server_info(server.info()),

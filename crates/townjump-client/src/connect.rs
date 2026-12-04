@@ -5,7 +5,8 @@
 use crate::{args::ConnectArgs, client::HolesailClient, error::ClientError};
 use std::{future::Future, io, pin::Pin, sync::Arc};
 use townjump_dht::{ConnectOpts, Dht, Duplex};
-use townjump_jsval::{JsValue, Transport, json, nullish, to_port};
+use townjump_jsval::{ClientNotice, JsValue, Transport, client_transport, json, nullish, to_port};
+pub use townjump_pipe::BOTH_WARNING;
 use townjump_pipe::{
     PipeStats, PiperOpts, StreamKind, TcpProxy, UdpProxy, create_tcp_proxy,
     create_udp_framed_proxy, send_kind,
@@ -17,6 +18,23 @@ pub struct Merged {
     pub port: JsValue,
     pub host: JsValue,
     pub transport: Transport,
+    /// Set when the client does not follow its `udp` flag, or follows the record against it.
+    pub notice: Option<ClientNotice>,
+}
+
+/// Text of a client notice; the CLI prints it in the terminal, the logger gets it as a WARN.
+pub fn notice_text(notice: ClientNotice) -> &'static str {
+    match notice {
+        ClientNotice::ServerTcpOnly => {
+            "the server forwards TCP only; the client ignores --tcp --udp"
+        }
+        ClientNotice::ServerUdpOnly => {
+            "the server forwards UDP only; the client ignores --tcp --udp"
+        }
+        ClientNotice::ServerBoth => {
+            "the server forwards TCP and UDP; the client ignores its --udp flag and uses both"
+        }
+    }
 }
 
 /// Local entry point of the client; closed in `destroy`.
@@ -45,6 +63,11 @@ impl Proxy {
 type Link = Pin<Box<dyn Future<Output = io::Result<Box<dyn Duplex>>> + Send>>;
 
 impl<D: Dht> HolesailClient<D> {
+    /// The notice of the last `connect`: the text of a mismatch between the `udp` flag and the record.
+    pub fn notice(&self) -> Option<&'static str> {
+        self.merged.as_ref()?.notice.map(notice_text)
+    }
+
     /// Order as in client.md; returns after the local port is bound, a bind error goes to `Fatal`.
     pub async fn connect(&mut self, args: ConnectArgs) -> Result<(), ClientError> {
         self.logger.info(&format!(
@@ -54,6 +77,9 @@ impl<D: Dht> HolesailClient<D> {
         ));
         let data = self.read_record().await?;
         let merged = merge(&args, &data)?;
+        if let Some(notice) = merged.notice {
+            self.logger.warn(notice_text(notice));
+        }
         self.merged = Some(merged.clone());
         self.state = Some("waiting");
         self.start_proxy(&merged).await
@@ -182,18 +208,19 @@ impl<D: Dht> HolesailClient<D> {
     }
 }
 
-/// `options.x ?? dhtData.x ?? fallback`.
+/// `options.x ?? dhtData.x ?? fallback`; the mode by `client_transport`.
 fn merge(args: &ConnectArgs, data: &JsValue) -> Result<Merged, ClientError> {
     let port = nullish(args.port.as_ref(), data.get("port")?);
     let host = nullish(args.host.as_ref(), data.get("host")?);
-    let transport = match nullish(args.udp.as_ref(), None) {
-        Some(flag) => Transport::of(Some(flag)),
-        None => Transport::of_record(data.get("udp")?, data.get("tagged")?),
-    };
+    let has_record = data.get("port")?.is_some_and(|p| *p != JsValue::Null);
+    let flag = nullish(args.udp.as_ref(), None);
+    let (transport, notice) =
+        client_transport(flag, data.get("udp")?, data.get("tagged")?, has_record);
     Ok(Merged {
         port: port.cloned().unwrap_or(JsValue::Number(8989.0)),
         host: host.cloned().unwrap_or(JsValue::String("127.0.0.1".into())),
         transport,
+        notice,
     })
 }
 

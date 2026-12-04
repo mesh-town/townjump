@@ -14,5 +14,5 @@ pub mod value;
 pub use error::JsError;
 pub use port::to_port;
 pub use record::{nullish, record_json, record_json_tagged};
-pub use transport::Transport;
+pub use transport::{ClientNotice, Transport, client_transport};
 pub use value::JsValue;

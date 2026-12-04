@@ -20,6 +20,7 @@ CLI: `key = argv.connect || argv._[0]`; `new Holesail({ client: true, port: argv
    - `port = options.port ?? dhtData.port ?? 8989`
    - `host = options.host ?? dhtData.host ?? '127.0.0.1'`
    - `udp  = options.udp  ?? dhtData.udp  ?? false`
+   townjump only: the `udp` line is not the plain `??` when the flag or the record asks for TCP and UDP; see [dht-records.md](dht-records.md). The CLI prints the notice of such a case in the terminal (yellow, once), the logger gets it as a WARN.
    This is quirk 11: without flags the client listens ON THE SAME `host:port` that the server forwards to on its side (for example `127.0.0.1:3000`), and takes the protocol from the record. Port 8989 from the help text is only a fallback.
 5. `this.args = options`, `state = 'waiting'`; `options.udp` falsy → `handleTCP`, otherwise `handleUDP`. `connect` returns right after the handler is started, not after `listen` (quirk 8).
 

@@ -100,3 +100,79 @@ async fn both_end_to_end_tcp_and_udp() {
         .expect("udp recv");
     assert_eq!(&buf[..n], b"udp echo");
 }
+
+/// A client that gets the flags `KEY --tcp --udp` follows a server that forwards TCP only.
+#[tokio::test]
+async fn both_flag_against_a_tcp_server_falls_back_to_tcp() {
+    let service = echo_services().await;
+    let record = format!(r#"{{"host":"127.0.0.1","port":{service}}}"#);
+    let config = MockConfig::default().record(RecordFor::Any, record);
+    let kit = kit_with(MockFactory::with_config(config));
+    let server = HolesailOpts {
+        port: Some(JsValue::Number(f64::from(service))),
+        ..server_opts(false, None)
+    };
+    let _server = started(&kit, server).await;
+
+    let local = free_both_port().to_string();
+    let argv = [RANDOM_PUBLIC_KEY, "--tcp", "--udp", "--port", &local];
+    let parsed = crate::cli::argv::parse_argv(argv.iter().map(|s| (*s).to_owned()).collect())
+        .expect("parse");
+    let client = started(&kit, crate::cli::run::args::client_opts(&parsed)).await;
+    assert_eq!(client.holesail.info().protocol, "tcp");
+    assert!(client.holesail.client_notice().is_some());
+
+    let mut tcp = timeout(
+        WAIT,
+        TcpStream::connect(("127.0.0.1", local.parse::<u16>().unwrap())),
+    )
+    .await
+    .expect("tcp connect hung")
+    .expect("tcp connect");
+    tcp.write_all(b"tcp echo").await.expect("tcp write");
+    let mut got = [0u8; 8];
+    timeout(WAIT, tcp.read_exact(&mut got))
+        .await
+        .expect("tcp echo hung")
+        .expect("tcp read");
+    assert_eq!(&got, b"tcp echo");
+}
+
+/// Runs the CLI on the mock network until it is quiet; the output of both streams.
+fn cli_output(argv: &[&str], config: MockConfig) -> String {
+    use crate::cli::run::{CliIo, run};
+    use townjump_testkit::{QUIET, run_until_quiet};
+    let (stdout, stderr) = (Capture::new(), Capture::new());
+    let io = CliIo {
+        stdout: stdout.shared(),
+        stderr: stderr.shared(),
+        random: Box::new(fixed_random()),
+        interrupt: Box::new(|| tokio::sync::mpsc::unbounded_channel().1),
+    };
+    let argv = argv.iter().map(|s| (*s).to_owned()).collect();
+    let factory = MockFactory::with_config(config);
+    let _ = run_until_quiet(run(argv, io, factory), &[&stdout, &stderr], QUIET);
+    format!("{}{}", stdout.text(), stderr.text())
+}
+
+#[test]
+fn the_terminal_shows_each_warning_once_without_log() {
+    let port = free_both_port().to_string();
+    let server = cli_output(&["--live", &port, "--tcp", "--udp"], MockConfig::default());
+    let both = townjump_client::connect::BOTH_WARNING;
+    assert_eq!(server.matches(both).count(), 1, "{server}");
+    assert!(
+        server.contains(&format!("\x1b[33m{both}\x1b[0m\n")),
+        "{server}"
+    );
+
+    let record = format!(r#"{{"host":"127.0.0.1","port":{port}}}"#);
+    let config = MockConfig::default().record(RecordFor::Any, record);
+    let client = cli_output(
+        &[RANDOM_PUBLIC_KEY, "--tcp", "--udp", "--port", &port],
+        config,
+    );
+    let notice = "the server forwards TCP only; the client ignores --tcp --udp";
+    assert_eq!(client.matches(notice).count(), 1, "{client}");
+    assert!(!client.contains(both), "{client}");
+}

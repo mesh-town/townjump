@@ -98,7 +98,7 @@ pub(crate) fn server_opts(args: &JsValue) -> HolesailOpts {
 }
 
 /// `new Holesail({ server: false, key: argv.connect || argv._[0], port, host, udp, secure: argv.public })`.
-pub(super) fn client_opts(args: &JsValue) -> HolesailOpts {
+pub(crate) fn client_opts(args: &JsValue) -> HolesailOpts {
     let connect = flag(args, "connect").filter(|c| c.truthy());
     let positional = match flag(args, "_") {
         Some(JsValue::Array(items)) => items.first(),
