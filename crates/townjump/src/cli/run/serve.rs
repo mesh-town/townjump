@@ -58,6 +58,8 @@ async fn serve<F: DhtFactory>(
         Err(error) => return fail(&io, &error.to_string()),
     };
     if let Err(error) = holesail.ready().await {
+        // The client notice exists already when `connect` fails later: show it before the error.
+        print_warnings(args, &io, &holesail);
         return fail(&io, &error.to_string());
     }
     print_warnings(args, &io, &holesail);

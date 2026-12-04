@@ -176,3 +176,55 @@ fn the_terminal_shows_each_warning_once_without_log() {
     assert_eq!(client.matches(notice).count(), 1, "{client}");
     assert!(!client.contains(both), "{client}");
 }
+
+const NOTICE_UDP_ONLY: &str = "the server forwards UDP only; the client ignores --tcp --udp";
+const NOTICE_BOTH: &str =
+    "the server forwards TCP and UDP; the client ignores its --udp flag and uses both";
+
+/// A client whose local TCP port is taken still shows the notice, before the error.
+#[test]
+fn the_terminal_shows_the_notice_before_a_bind_error() {
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").expect("hold the port");
+    let port = holder.local_addr().expect("addr").port().to_string();
+    let record = format!(r#"{{"host":"127.0.0.1","udp":"both","port":{port},"tagged":true}}"#);
+    let config = MockConfig::default().record(RecordFor::Any, record);
+    let out = cli_output(&[RANDOM_PUBLIC_KEY, "--udp", "--port", &port], config);
+    assert_eq!(out.matches(NOTICE_BOTH).count(), 1, "{out}");
+    let error = out.to_lowercase().find("eaddrinuse").expect("bind error");
+    assert!(out.find(NOTICE_BOTH).expect("notice") < error, "{out}");
+}
+
+#[test]
+fn the_terminal_shows_a_notice_once_with_log() {
+    for level in ["2", "3"] {
+        let port = free_both_port().to_string();
+        let record = format!(r#"{{"host":"127.0.0.1","udp":true,"port":{port}}}"#);
+        let config = MockConfig::default().record(RecordFor::Any, record);
+        let argv = [
+            RANDOM_PUBLIC_KEY,
+            "--tcp",
+            "--udp",
+            "--port",
+            &port,
+            "--log",
+            level,
+        ];
+        let out = cli_output(&argv, config);
+        assert_eq!(
+            out.matches(NOTICE_UDP_ONLY).count(),
+            1,
+            "--log {level}: {out}"
+        );
+    }
+}
+
+/// `ready` fails (the record has a port that is out of range): the notice comes first, then the error line.
+#[test]
+fn the_terminal_shows_the_notice_before_a_ready_error() {
+    let record = r#"{"host":"127.0.0.1","udp":"both","port":99999,"tagged":true}"#;
+    let config = MockConfig::default().record(RecordFor::Any, record);
+    let out = cli_output(&[RANDOM_PUBLIC_KEY, "--udp"], config);
+    assert_eq!(out.matches(NOTICE_BOTH).count(), 1, "{out}");
+    let error = out.find("Port should be").expect("ready error");
+    assert!(out.find(NOTICE_BOTH).expect("notice") < error, "{out}");
+}
