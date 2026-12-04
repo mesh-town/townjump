@@ -6,11 +6,15 @@ use tokio::net::{TcpListener, UdpSocket};
 
 /// TCP and UDP echo services on one port number.
 async fn echo_services() -> u16 {
-    let tcp = TcpListener::bind("127.0.0.1:0").await.expect("bind tcp");
+    // The UDP port with the same number may belong to another test: take the next free pair.
+    let (tcp, udp) = loop {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.expect("bind tcp");
+        let port = tcp.local_addr().expect("addr").port();
+        if let Ok(udp) = UdpSocket::bind(("127.0.0.1", port)).await {
+            break (tcp, udp);
+        }
+    };
     let port = tcp.local_addr().expect("addr").port();
-    let udp = UdpSocket::bind(("127.0.0.1", port))
-        .await
-        .expect("bind udp");
     tokio::spawn(async move {
         let mut buf = [0u8; 2048];
         while let Ok((n, from)) = udp.recv_from(&mut buf).await {

@@ -125,3 +125,65 @@ async fn both_warns_once() {
     let count = f.lines().iter().filter(|l| **l == warning).count();
     assert_eq!(count, 1, "{:?}", f.lines());
 }
+
+#[tokio::test]
+async fn client_warns_only_in_both() {
+    let warning = format!("[WARN] {}", townjump_pipe::BOTH_WARNING);
+    let tcp_port = free_both_port();
+    let udp_port = free_both_port();
+    let untagged_port = free_both_port();
+    let both_port = free_both_port();
+    let cases = [
+        (format!(r#"{{"host":"127.0.0.1","port":{tcp_port}}}"#), 0),
+        (
+            format!(r#"{{"host":"127.0.0.1","udp":true,"port":{udp_port}}}"#),
+            0,
+        ),
+        (
+            format!(r#"{{"host":"127.0.0.1","udp":"both","port":{untagged_port}}}"#),
+            0,
+        ),
+        (
+            format!(r#"{{"host":"127.0.0.1","udp":"both","port":{both_port},"tagged":true}}"#),
+            1,
+        ),
+    ];
+    for (record, want) in cases {
+        let mut f = setup(Opts::record(record.as_str())).await;
+        f.connect_ok(ConnectArgs::default()).await;
+        f.wait_listening().await;
+        let count = f.lines().iter().filter(|l| **l == warning).count();
+        assert_eq!(count, want, "{record}");
+    }
+}
+
+#[tokio::test]
+async fn bind_both_port_zero_shares_the_port() {
+    let record = r#"{"host":"127.0.0.1","udp":"both","port":0,"tagged":true}"#;
+    let mut f = setup(Opts::record(record)).await;
+    f.connect_ok(ConnectArgs::default()).await;
+    f.wait_listening().await;
+    let Some(crate::connect::Proxy::Both(tcp, udp)) = &f.client.proxy else {
+        panic!("not a both proxy");
+    };
+    let (tcp_port, udp_port) = (tcp.local_addr.port(), udp.local_addr.port());
+    assert_ne!(tcp_port, 0);
+    assert_eq!(tcp_port, udp_port);
+    let mut server = remote(&f.factory, PUBLIC_PK).await;
+    let socket = udp_socket().await;
+    socket
+        .send_to(b"hello", ("127.0.0.1", udp_port))
+        .await
+        .expect("send_to");
+    let mut conn = server.next().await;
+    assert_eq!(read_n(&mut conn.stream, 10).await, b"\x02\0\0\0\x05hello");
+}
+
+#[tokio::test]
+async fn both_close_releases_tcp_and_udp() {
+    let port = free_both_port();
+    let mut f = started(port).await;
+    f.client.destroy().await.expect("destroy");
+    std::net::TcpListener::bind(("127.0.0.1", port)).expect("TCP port is still held");
+    std::net::UdpSocket::bind(("127.0.0.1", port)).expect("UDP port is still held");
+}

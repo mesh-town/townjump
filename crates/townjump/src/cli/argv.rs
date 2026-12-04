@@ -186,3 +186,6 @@ fn is_non_word(c: char) -> bool {
 #[cfg(test)]
 #[path = "argv_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "argv_udp_tests.rs"]
+mod udp_tests;

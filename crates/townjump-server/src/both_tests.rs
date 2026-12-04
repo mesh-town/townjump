@@ -17,11 +17,15 @@ struct Both {
 }
 
 async fn both() -> Both {
-    let tcp = TcpListener::bind("127.0.0.1:0").await.expect("bind tcp");
+    // The UDP port with the same number may belong to another test: take the next free pair.
+    let (tcp, udp) = loop {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.expect("bind tcp");
+        let port = tcp.local_addr().expect("addr").port();
+        if let Ok(udp) = UdpSocket::bind(("127.0.0.1", port)).await {
+            break (tcp, udp);
+        }
+    };
     let port = tcp.local_addr().expect("addr").port();
-    let udp = UdpSocket::bind(("127.0.0.1", port))
-        .await
-        .expect("bind udp on the tcp port");
     let fx = Fixture::started(Setup {
         port: JsValue::Number(f64::from(port)),
         udp: Some(JsValue::String("both".into())),
@@ -169,4 +173,31 @@ async fn tcp_and_udp_records_stay_as_they_were() {
         assert_eq!(fx.put_value(), want);
         assert!(warnings(&fx).is_empty());
     }
+}
+
+fn disconnects(fx: &Fixture) -> usize {
+    let line = format!("Disconnected from {}", z32(&server_pair().public_key));
+    fx.log()
+        .iter()
+        .filter(|(level, msg)| level == "DEBUG" && *msg == line)
+        .count()
+}
+
+#[tokio::test]
+async fn both_untagged_drop_reports_disconnect() {
+    let b = both().await;
+    let mut plain = b.fx.connect_as(server_pair()).await.expect("connect");
+    plain.stream.write_all(&frame(b"x")).await.expect("write");
+    let reason = "Connection dropped: unknown stream tag 0x00";
+    eventually(reason, || warnings(&b.fx).iter().any(|m| m == reason)).await;
+    eventually("one disconnect", || disconnects(&b.fx) == 1).await;
+    assert!(is_closed(&mut plain.stream).await);
+
+    let mut conn = b.tagged(StreamKind::Tcp).await;
+    conn.stream.write_all(b"ok").await.expect("write");
+    let mut local = b.accept_tcp().await;
+    assert_eq!(read_n(&mut local, 2).await, b"ok");
+    drop((conn, local));
+    eventually("second disconnect", || disconnects(&b.fx) == 2).await;
+    assert_eq!(disconnects(&b.fx), 2);
 }
