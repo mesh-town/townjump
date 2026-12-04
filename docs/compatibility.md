@@ -30,8 +30,8 @@ townjump follows JavaScript Holesail **2.4.4**. Holesail 3.x is not supported (s
   (for example Wi-Fi to mobile data) it moves to the new address without a restart, after a few minutes of DHT
   traffic.
 - **Same public IP.** A client behind the same public IP as a townjump server connects without hole punching.
-- **Extras.** `--save-nodes*`, `--safe-mode`, `--udp both` and local network discovery exist only in townjump; see
-  [usage.md](usage.md). `--udp both` adds a tag byte to every stream, so it works between townjump peers only; every
+- **Extras.** `--save-nodes*`, `--safe-mode`, `--tcp --udp` and local network discovery exist only in townjump; see
+  [usage.md](usage.md). `--tcp --udp` adds a tag byte to every stream, so it works between townjump peers only; every
   other mode stays wire-compatible with Holesail 2.4.4.
 
 ## Not supported

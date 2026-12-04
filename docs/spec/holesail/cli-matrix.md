@@ -6,7 +6,7 @@ Captured by running the real `holesail` 2.4.4 (`node src/bin/holesail.mjs`) with
 - "Code": a number — the process exited on its own; "runs" — the process stayed alive (the banner is printed), on SIGINT it dies from the signal (the JS version has no handler, shell exit code 130); for the filemanager `graceful-goodbye` catches SIGINT and exits with code 130 after `dht.destroy`.
 - The rows `live-fake-conn`, `conn-record-*`, `lookup-found-*`, `lookup-badjson`, `lookup-empty-obj` run with a DHT record substituted (`MOCK_RECORD`, the "condition" field).
 - The network parts (real listen, real connect, data transfer) are not covered by the matrix — see the section "Not verified by running" in [README.md](README.md). The matrix is suitable for CLI parity tests: output, codes, DHT calls.
-- townjump only, not captured from JS: `--udp both` has no row. It is covered by the tests of the `townjump-server`, `townjump-client` and `townjump` crates; with this value the banner and `info` show `tcp+udp`, and both sides log a WARN ([cli.md](cli.md), [pipe.md](pipe.md)). The help text is unchanged.
+- townjump only, not captured from JS: `--tcp --udp` (and the older spelling `--udp both`) has no row. It is covered by the tests of the `townjump-server`, `townjump-client` and `townjump` crates; with this value the banner and `info` show `tcp+udp`, and both sides log a WARN ([cli.md](cli.md), [pipe.md](pipe.md)). The help text is unchanged.
 
 
 ## Help and version

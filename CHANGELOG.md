@@ -5,10 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## 0.1.44
 
-- New mode `--udp both`: TCP and UDP of one port with one key. Every DHT stream starts with a tag byte, and the server
+- New mode `--tcp --udp`: TCP and UDP of one port with one key. `--udp both` is accepted as another spelling. Every DHT stream starts with a tag byte, and the server
   record gets the key `"tagged":true`. The mode works between townjump peers only; both sides print a warning. `info`
   and `--lookup` show the protocol `tcp+udp`. A record `"udp":"both"` without `tagged` stays plain UDP, so a Holesail
-  server started with `--udp both` still works with a townjump client. The other modes do not change.
+  server started with `--udp both` (or `--tcp --udp`) still works with a townjump client. The other modes do not change.
 - `--safe-mode` of the file manager: a GET of a file with more than one hard link (Unix) or of a file that is not a
   regular file (for example a FIFO) gives 403. Idle limits: 10 s for the request headers, 10 s idle and 120 s total for
   the request body.

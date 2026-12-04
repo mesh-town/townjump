@@ -1,4 +1,4 @@
-// Tests for `--udp both` (townjump only): a record with `"udp":"both"` and `"tagged":true` (or the flag `--udp both`)
+// Tests for `--tcp --udp` (townjump only): a record with `"udp":"both"` and `"tagged":true` (or the flag `--udp both`)
 // makes the client listen for TCP and UDP on one port and start every DHT stream with the tag byte (0x01 TCP,
 // 0x02 UDP; townjump-pipe/src/mux.rs).
 use crate::ConnectArgs;

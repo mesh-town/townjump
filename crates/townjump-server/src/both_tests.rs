@@ -1,4 +1,4 @@
-// Tests for `--udp both` (townjump only): one server forwards tagged DHT streams to the TCP or the UDP service
+// Tests for `--tcp --udp` (townjump only): one server forwards tagged DHT streams to the TCP or the UDP service
 // on the same port; the record says `"udp":"both"` and `"tagged":true`, `info.protocol` is `tcp+udp`; an untagged
 // stream is dropped; the server warns once that Holesail peers cannot use the mode.
 use super::fixture::*;
@@ -9,7 +9,7 @@ use townjump_dht::DhtConnection;
 use townjump_jsval::JsValue;
 use townjump_pipe::{StreamKind, send_kind};
 
-/// A TCP and a UDP service on the same port, and a `--udp both` server forwarding to it.
+/// A TCP and a UDP service on the same port, and a `--tcp --udp` server forwarding to it.
 struct Both {
     fx: Fixture,
     tcp: TcpListener,

@@ -29,7 +29,8 @@ Each flag is checked only by the branches listed; unknown flags are silently ign
 | `--lookup <key>` | string | lookup | prints the DHT record and exits |
 | `--host <address>` | string | server, client, filemanager | server: the TARGET address (where to forward), default `127.0.0.1`; client: the address to listen on, default — from the DHT record, otherwise `127.0.0.1`. Without a value it becomes `true` and is not checked |
 | `--port <port>` | number | client, filemanager | client: the port to listen on (default — from the record, otherwise 8989); filemanager: the HTTP server port and the holesail target port, default 5409; ignored with `--live` (quirk 7) |
-| `--udp` | flag | server, client | UDP instead of TCP. The value `--udp=false` is the string `'false'`, truthy (quirk 6); the value goes into the DHT record as is. Filemanager: error. townjump only: the value `--udp both` (exactly this string; `Both` is plain UDP) forwards TCP and UDP of one port with one key and stream tags ([pipe.md](pipe.md)); it works between townjump peers only, both sides log a WARN, `protocol` in `info` and `--lookup` is `tcp+udp`. `--help` does not list it |
+| `--udp` | flag | server, client | UDP instead of TCP. The value `--udp=false` is the string `'false'`, truthy (quirk 6); the value goes into the DHT record as is. Filemanager: error. townjump only: the value `--udp both` (exactly this string; `Both` is plain UDP) means the same as `--tcp --udp` (next row) |
+| `--tcp` | flag | server | townjump only, not in Holesail 2.4.4 (which ignores it). With `--udp`, both truthy by the JS rules (`--tcp=false` is truthy too, quirk 6), the CLI passes `udp: 'both'` to the facade: TCP and UDP of one port with one key and stream tags ([pipe.md](pipe.md)). It works between townjump peers only, both sides log a WARN, `protocol` in `info` and `--lookup` is `tcp+udp`. `--tcp` alone changes nothing. A client needs no flag: it reads the mode from the record. `--help` does not list it |
 | `--public` | flag | server, filemanager, client | server and filemanager: `secure = !public` (public mode); CLIENT: `secure = public` — inverted (quirk 1). See [connection-string.md](connection-string.md) |
 | `--key <string>` | string | server, filemanager | a user-supplied secret / seed (≥32 characters without `--force`) |
 | `--force` | flag | validation | removes the minimum-length check of `--key` |
@@ -46,12 +47,12 @@ Each flag is checked only by the branches listed; unknown flags are silently ign
 Red is `\e[31m`…`\e[0m`, yellow is `\e[33m`…`\e[0m`. Texts verbatim (without color):
 
 1. `--key` is present and boolean (no value): `Error: Key can not be empty`, exit **0** (quirk 4).
-2. `--udp` is truthy and `--host` equals `localhost` or `0.0.0.0`: yellow `Warning: localhost or 0.0.0.0 may not work properly within netcat with UDP.` — work continues.
+2. `--udp` is truthy (also with `--tcp --udp`) and `--host` equals `localhost` or `0.0.0.0`: yellow `Warning: localhost or 0.0.0.0 may not work properly within netcat with UDP.` — work continues.
 3. `--key` is present, `key.length < 32` and no `--force`: `Error: A key should have a minimum length of 32 chars for security purposes. If you still wish to proceed use --force`, exit **2**. A number has no `length` — the comparison is false, the check is bypassed (quirk 5).
 4. `--connect` is truthy and `_[0]` exists: `Error: Are you trying to use two connection strings at once? Get some holesail --help`, exit 2.
 5. `--live` is truthy and its type is not a number (`--live` without a value, `abc`, `-5`, a repeat → array): `Error: Given port is not a valid number. Run holesail --help to see examples`, exit 2.
 6. `--port` is truthy and not a number — the same message, 2; otherwise `--port` equals an empty string (`--port=`) — the same message, 2. `--port` without a value (`true`) — the same message, 2. `--port 0` (a number, falsy) passes.
-7. `--filemanager` and `--udp`: `Error: You can't run filemanager in UDP mode.`, 2.
+7. `--filemanager` and `--udp` (also with `--tcp --udp`; `--filemanager` with `--tcp` alone passes): `Error: You can't run filemanager in UDP mode.`, 2.
 8. `--live` and `--filemanager`: `Error: You can't start holesail server and filemanager at the same time. If you are trying to use filemanager on a specific local port use --port instead or see holesail --help`, 2.
 9. `--filemanager` and (`--connect` or `_[0]`): `Error: You tried to create a connection and start filemanager both at once. Start them separately and check your command for mistakes. See holesail --help`, 2.
 10. `--filemanager` is not boolean and the path does not exist (`fs.existsSync`): `Error: Given path does not exist`, 2.

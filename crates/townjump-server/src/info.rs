@@ -15,7 +15,7 @@ pub struct ServerInfo {
     pub secure: bool,
     pub port: JsValue,
     pub host: JsValue,
-    /// `udp` or `tcp` (by truthiness of `args.udp`); `tcp+udp` for `--udp both`.
+    /// `udp` or `tcp` (by truthiness of `args.udp`); `tcp+udp` for `--tcp --udp`.
     pub protocol: &'static str,
     /// `hex(seed)` from `args.seed`.
     pub seed: Option<String>,

@@ -19,7 +19,7 @@ pub fn record_json(
     stringify_fields([("host", host), ("udp", udp), ("port", port)])
 }
 
-/// Record of a `--udp both` server (townjump only): the keys of `record_json` and a last key `tagged: true`, which tells
+/// Record of a `--tcp --udp` server (townjump only): the keys of `record_json` and a last key `tagged: true`, which tells
 /// a townjump client that every stream starts with a tag byte.
 pub fn record_json_tagged(
     host: Option<&JsValue>,

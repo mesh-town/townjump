@@ -83,8 +83,8 @@ The DHT and transport layer is a patched copy of peeroxide; see [docs/library.md
 ## Usage
 
 ```
-townjump --live <port> [--host <address>] [--udp [both]] [--public] [--key <key>]
-townjump --connect <key> [--host <address>] [--port <port>] [--udp [both]] [--public]
+townjump --live <port> [--host <address>] [--udp | --tcp --udp] [--public] [--key <key>]
+townjump --connect <key> [--host <address>] [--port <port>] [--udp] [--public]
 townjump <key>                               # same as --connect <key>
 townjump --filemanager <dir> [--username <user>] [--password <pass>] [--role <admin|user>] [--safe-mode]
 townjump --lookup <key>
@@ -98,7 +98,7 @@ townjump --help [filemanager] | --version
 | `--host <address>` | Server: the local address to forward to (default `127.0.0.1`). Client: the address to listen on. |
 | `--port <port>` | Client: the local port to listen on (default `8989`, or the one the server advertises). |
 | `--udp` | Forward UDP instead of TCP. Both sides must use it. |
-| `--udp both` | Forward TCP and UDP of one port with one key. townjump only: it does not work with Holesail. |
+| `--tcp --udp` | Server: forward TCP and UDP of one port with one key. The client needs no flag. townjump only: it does not work with Holesail. |
 | `--key <key>` | Server: use a fixed secret, so the connection string survives restarts. |
 | `--public` | Use a public key (see below). |
 | `--lookup <key>` | Print what the server advertises in the DHT, without connecting. |

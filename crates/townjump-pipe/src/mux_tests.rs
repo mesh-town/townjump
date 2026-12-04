@@ -1,4 +1,4 @@
-// Tests for the stream tag of `--udp both`: round trip, refusal of untagged data, end of stream, timeout.
+// Tests for the stream tag of `--tcp --udp`: round trip, refusal of untagged data, end of stream, timeout.
 use super::*;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};

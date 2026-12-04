@@ -71,7 +71,7 @@ impl Acceptor {
         self.logger.debug("UDP connection framed and piped");
     }
 
-    /// `--udp both`: the first byte of the stream says TCP or UDP; a stream without a valid tag is dropped.
+    /// `--tcp --udp`: the first byte of the stream says TCP or UDP; a stream without a valid tag is dropped.
     fn handle_tagged(&self, mut remote: Remote) {
         self.logger.debug("Handling TCP+UDP connection");
         let this = self.clone();

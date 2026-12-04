@@ -59,7 +59,7 @@ Datagrams travel over the reliable ordered DHT stream as frames: `[length: 4 byt
 
 ## TCP and UDP behind one key (townjump only)
 
-The mode `--udp both` serves TCP and UDP of one port number with one key. It changes the stream format, so it is not
+The mode `--tcp --udp` (or `--udp both`) serves TCP and UDP of one port number with one key. It changes the stream format, so it is not
 compatible with Holesail; the other modes stay as described above.
 
 - **Tag.** The first byte of every DHT stream says what the stream carries: `0x01` a TCP connection, `0x02` a UDP sender.
@@ -74,7 +74,7 @@ compatible with Holesail; the other modes stay as described above.
   the tag, or a stream with no tag within 30 s is closed, and the server logs a WARN `Connection dropped: <reason>`.
   A valid tag starts the TCP pipe or the UDP frame server of the same local port.
 - **Warning.** At start the server, and after the mode is chosen the client, log one WARN line:
-  `--udp both works only between townjump peers; Holesail clients and servers cannot use it`.
+  `TCP+UDP mode (--tcp --udp) works only between townjump peers; Holesail clients and servers cannot use it`.
 
 ## What must not change in a port
 

@@ -1,4 +1,4 @@
-// End-to-end test of `--udp both` (townjump only): a server and a client on one mock network; TCP and UDP echo
+// End-to-end test of `--tcp --udp` (townjump only): a server and a client on one mock network; TCP and UDP echo
 // travel through one key, the record carries the `tagged` marker. Helpers are at the bottom of facade_tests.rs.
 use super::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -46,23 +46,27 @@ fn free_both_port() -> u16 {
     }
 }
 
+/// The server starts as `townjump --live <port> --tcp --udp`; the client gets no flag.
+fn cli_server_opts(service: u16) -> HolesailOpts {
+    let argv = ["--live", &service.to_string(), "--tcp", "--udp"];
+    let parsed = crate::cli::argv::parse_argv(argv.iter().map(|s| (*s).to_owned()).collect())
+        .expect("parse");
+    let cli = crate::cli::run::args::server_opts(&parsed);
+    assert_eq!(cli.udp, Some(text("both")));
+    HolesailOpts {
+        port: cli.port,
+        udp: cli.udp,
+        ..server_opts(false, None)
+    }
+}
+
 #[tokio::test]
 async fn both_end_to_end_tcp_and_udp() {
     let service = echo_services().await;
     let record = format!(r#"{{"host":"127.0.0.1","udp":"both","port":{service},"tagged":true}}"#);
     let config = MockConfig::default().record(RecordFor::Any, record);
     let kit = kit_with(MockFactory::with_config(config));
-    // The server starts as `townjump --live <port> --tcp --udp`; the client gets no flag.
-    let argv = ["--live", &service.to_string(), "--tcp", "--udp"];
-    let parsed = crate::cli::argv::parse_argv(argv.iter().map(|s| (*s).to_owned()).collect())
-        .expect("parse");
-    let cli = crate::cli::run::args::server_opts(&parsed);
-    assert_eq!(cli.udp, Some(text("both")));
-    let server = HolesailOpts {
-        port: cli.port,
-        udp: cli.udp,
-        ..server_opts(false, None)
-    };
+    let server = cli_server_opts(service);
     let _server = started(&kit, server).await;
 
     let local = free_both_port();

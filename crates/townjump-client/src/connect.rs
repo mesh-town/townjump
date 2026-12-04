@@ -1,6 +1,6 @@
 // JS: holesail-client/index.js:HolesailClient.connect, handleTCP, handleUDP; order and merge as in client.md «connect(options)».
 // Related: client.rs (rest of the API). The local port is bound inside `connect`, a bind error goes to `Fatal`.
-// `--udp both` (townjump only): a TCP and a UDP proxy on the same port, every DHT stream starts with a tag
+// `--tcp --udp` (townjump only): a TCP and a UDP proxy on the same port, every DHT stream starts with a tag
 // (townjump-pipe/src/mux.rs).
 use crate::{args::ConnectArgs, client::HolesailClient, error::ClientError};
 use std::{future::Future, io, pin::Pin, sync::Arc};
@@ -23,7 +23,7 @@ pub struct Merged {
 pub enum Proxy {
     Tcp(TcpProxy),
     Udp(UdpProxy),
-    /// `--udp both`: the same port number for TCP and UDP.
+    /// `--tcp --udp`: the same port number for TCP and UDP.
     Both(TcpProxy, UdpProxy),
 }
 
@@ -123,7 +123,7 @@ impl<D: Dht> HolesailClient<D> {
         }
     }
 
-    /// `tag`: `Some` in `--udp both` mode, written first into every new DHT stream.
+    /// `tag`: `Some` in `--tcp --udp` mode, written first into every new DHT stream.
     async fn bind_tcp(
         &self,
         listen: &(String, u16),

@@ -108,7 +108,7 @@ mod found {
 
     #[tokio::test]
     async fn tagged_udp_both_gives_protocol_tcp_plus_udp_and_untagged_stays_udp() {
-        // `tagged` is the marker of a townjump `--udp both` server; Holesail has no such mode.
+        // `tagged` is the marker of a townjump `--tcp --udp` server; Holesail has no such mode.
         for (value, protocol) in [
             (
                 r#"{"host":"127.0.0.1","udp":"both","port":53,"tagged":true}"#,
