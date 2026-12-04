@@ -8,7 +8,7 @@ use townjump_dht::DhtFactory;
 use townjump_jsval::JsValue;
 use townjump_logger::SharedOut;
 
-mod args;
+pub(crate) mod args;
 mod bind_iface;
 mod filemanager;
 mod interrupt;

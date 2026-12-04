@@ -34,3 +34,10 @@ fn udp_without_a_value_is_true_as_before() {
         assert_eq!(get(&parsed, "live"), Some(&JsValue::Number(3000.0)));
     }
 }
+
+#[test]
+fn a_flag_before_the_key_takes_the_key_as_its_value() {
+    let parsed = parse(&["--tcp", "--udp", "KEY"]);
+    assert_eq!(get(&parsed, "udp"), Some(&JsValue::String("KEY".into())));
+    assert_eq!(get(&parsed, "_"), Some(&JsValue::Array(vec![])));
+}

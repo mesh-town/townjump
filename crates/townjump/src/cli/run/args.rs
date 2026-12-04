@@ -70,8 +70,18 @@ fn parse_int(text: &str) -> Option<f64> {
     Some(sign * number)
 }
 
+/// The `udp` option. townjump only: `--tcp --udp` (both flags truthy by the JS rules) is the string `both`, the
+/// same value as `--udp both`; otherwise `argv.udp` goes on as it is. `--tcp` alone changes nothing.
+fn udp_value(args: &JsValue) -> Option<JsValue> {
+    let truthy = |name: &str| flag(args, name).is_some_and(JsValue::truthy);
+    if truthy("tcp") && truthy("udp") {
+        return Some(JsValue::String("both".into()));
+    }
+    flag(args, "udp").cloned()
+}
+
 /// `new Holesail({ server: true, port: argv.live, host: argv.host || '127.0.0.1', udp, secure, key })`.
-pub(super) fn server_opts(args: &JsValue) -> HolesailOpts {
+pub(crate) fn server_opts(args: &JsValue) -> HolesailOpts {
     let host = flag(args, "host").filter(|h| h.truthy());
     let secure = flag(args, "public").is_none_or(|p| !p.truthy());
     HolesailOpts {
@@ -82,7 +92,7 @@ pub(super) fn server_opts(args: &JsValue) -> HolesailOpts {
                 .unwrap_or_else(|| JsValue::String("127.0.0.1".into())),
         ),
         key: flag(args, "key").cloned(),
-        udp: flag(args, "udp").cloned(),
+        udp: udp_value(args),
         secure,
     }
 }
@@ -99,7 +109,11 @@ pub(super) fn client_opts(args: &JsValue) -> HolesailOpts {
         port: flag(args, "port").cloned(),
         host: flag(args, "host").cloned(),
         key: connect.or(positional).cloned(),
-        udp: flag(args, "udp").cloned(),
+        udp: udp_value(args),
         secure: flag(args, "public").is_some_and(JsValue::truthy),
     }
 }
+
+#[cfg(test)]
+#[path = "args_tests.rs"]
+mod tests;

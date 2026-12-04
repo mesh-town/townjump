@@ -29,6 +29,27 @@ mod filemanager {
     }
 
     #[test]
+    fn filemanager_with_tcp_and_udp_is_the_udp_error() {
+        stops(
+            check(
+                args()
+                    .flag("filemanager", text("."))
+                    .flag("tcp", yes())
+                    .flag("udp", yes()),
+            ),
+            FM_UDP,
+            2,
+        );
+    }
+
+    #[test]
+    fn filemanager_with_tcp_alone_passes() {
+        passes(check(
+            args().flag("filemanager", text(".")).flag("tcp", yes()),
+        ));
+    }
+
+    #[test]
     fn with_live_it_stops_with_exit_2() {
         stops(
             check(

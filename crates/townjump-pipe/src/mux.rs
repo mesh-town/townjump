@@ -1,4 +1,4 @@
-// townjump extension (not in Holesail): TCP and UDP behind one key and one local port (`--udp both`).
+// townjump extension (not in Holesail): TCP and UDP behind one key and one local port (`--tcp --udp`).
 // Every DHT stream of such a pair starts with one tag byte, written by the client right after the connect and read by
 // the server before it opens anything locally. After the tag the stream is an ordinary TCP pipe or UDP frame stream.
 // Related: tcp_server.rs / udp_server.rs (what the server runs after the tag), udp_frame.rs (frames after the tag).
@@ -9,9 +9,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// How long the server waits for the tag of a new stream before it drops it.
 pub const TAG_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Warning that both ends print once in `--udp both` mode.
-pub const BOTH_WARNING: &str =
-    "--udp both works only between townjump peers; Holesail clients and servers cannot use it";
+/// Warning that both ends print once in `--tcp --udp` mode.
+pub const BOTH_WARNING: &str = "TCP+UDP mode (--tcp --udp) works only between townjump peers; Holesail clients and servers cannot use it";
 
 /// What a tagged stream carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

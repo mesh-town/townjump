@@ -52,9 +52,15 @@ async fn both_end_to_end_tcp_and_udp() {
     let record = format!(r#"{{"host":"127.0.0.1","udp":"both","port":{service},"tagged":true}}"#);
     let config = MockConfig::default().record(RecordFor::Any, record);
     let kit = kit_with(MockFactory::with_config(config));
+    // The server starts as `townjump --live <port> --tcp --udp`; the client gets no flag.
+    let argv = ["--live", &service.to_string(), "--tcp", "--udp"];
+    let parsed = crate::cli::argv::parse_argv(argv.iter().map(|s| (*s).to_owned()).collect())
+        .expect("parse");
+    let cli = crate::cli::run::args::server_opts(&parsed);
+    assert_eq!(cli.udp, Some(text("both")));
     let server = HolesailOpts {
-        port: Some(JsValue::Number(f64::from(service))),
-        udp: Some(text("both")),
+        port: cli.port,
+        udp: cli.udp,
         ..server_opts(false, None)
     };
     let _server = started(&kit, server).await;

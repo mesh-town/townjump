@@ -159,6 +159,24 @@ mod udp_warning {
     }
 
     #[test]
+    fn udp_host_warning_fires_with_tcp_and_udp() {
+        let outcome = check(
+            args()
+                .flag("live", num(3000.0))
+                .flag("tcp", yes())
+                .flag("udp", yes())
+                .flag("host", text("localhost")),
+        );
+        assert_eq!(
+            outcome,
+            CheckOutcome {
+                stdout: yellow(UDP_WARN),
+                exit: None
+            }
+        );
+    }
+
+    #[test]
     fn udp_with_all_interfaces_address_warns_too() {
         let outcome = check(
             args()
