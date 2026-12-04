@@ -3,6 +3,17 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.47
+
+- `--filemanager --safe-mode`: every response has the headers `X-Content-Type-Options: nosniff` and
+  `X-Frame-Options: DENY`.
+- `--filemanager --safe-mode`: the server compares one password at a time. After a wrong password it waits 1 s, then it
+  sends 401. At most 8 login requests wait; the next one gets 429 with `Retry-After: 1`. A request without a password
+  does not wait. Without `--safe-mode`, the behavior does not change.
+- `--filemanager` (Unix): the file list examines read access to a file without opening it. Before, a FIFO put in place
+  of a file could stop the file list.
+- `docs/usage.md` tells how much memory a stream uses when its reader stops: up to 4 MiB of unread data per stream.
+
 ## 0.1.44
 
 - New mode `--tcp --udp`: TCP and UDP of one port with one key. `--udp both` is accepted as another spelling. Every
