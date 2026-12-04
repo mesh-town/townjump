@@ -2,7 +2,9 @@
 mod support;
 
 use std::time::{Duration, Instant};
-use support::{ADMIN_AUTH, SAFE_AUTH, Setup, TempRoot, request, start_site, start_site_timed};
+#[cfg(unix)]
+use support::{ADMIN_AUTH, start_site};
+use support::{SAFE_AUTH, Setup, TempRoot, request, start_site_timed};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
