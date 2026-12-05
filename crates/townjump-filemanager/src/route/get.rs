@@ -112,8 +112,13 @@ async fn serve_file(full: &str, range: Option<&str>, cfg: &Config) -> Outcome {
     let Some(disposition) = disposition_for(&jspath::basename(full), len, cfg.safe()) else {
         return Outcome::Crash(BAD_CHAR.to_owned());
     };
+    // `--safe-mode`: a failed open or seek gets an answer, not a connection that hangs.
     let Some(file) = file_at(opened, full, start).await else {
-        return Outcome::Hang;
+        return if cfg.safe() {
+            plain(500, "Error reading file.")
+        } else {
+            Outcome::Hang
+        };
     };
     let headers = file_headers(partial, size, len, ctype, disposition);
     let status = if partial.is_some() { 206 } else { 200 };
