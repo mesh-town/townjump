@@ -392,3 +392,21 @@ mod windows {
         assert_eq!(resent[8..12], (DEFAULT_RWND - 1000).to_le_bytes());
     }
 }
+
+mod window_stamp {
+    use super::*;
+
+    #[test]
+    fn data_header_carries_the_window_recorded_as_sent() {
+        // given: a stream that has sent no window yet
+        let mut inner = stream_inner();
+        queue_full(&mut inner, 1);
+        assert_eq!(inner.last_sent_window.get(), None);
+        // when: a DATA leaves
+        let batch = inner.take_send_batch();
+        // then: the header holds the window and it is recorded as the one the peer holds
+        assert_eq!(batch.packets.len(), 1);
+        let window = u32::from_le_bytes(batch.packets[0].0[8..12].try_into().unwrap());
+        assert_eq!(inner.last_sent_window.get(), Some(window));
+    }
+}

@@ -398,3 +398,19 @@ impl Wired {
         buf[..len].to_vec()
     }
 }
+
+mod window_stamp {
+    use super::*;
+
+    #[test]
+    fn zero_window_probe_records_the_window_it_sent() {
+        // given: a blocked stream, no window sent yet
+        let mut inner = blocked_stream();
+        inner.zwp_start_on_write();
+        inner.last_sent_window.set(None);
+        // when: the probe timer fires
+        inner.on_zwp_fire();
+        // then: the HEARTBEAT window is recorded as the one the peer holds
+        assert!(inner.last_sent_window.get().is_some());
+    }
+}

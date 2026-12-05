@@ -226,3 +226,20 @@ mod route {
         assert_ne!(Some(old), inner.remote_addr);
     }
 }
+
+mod window_stamp {
+    use super::*;
+
+    #[test]
+    fn retransmission_header_carries_the_window_recorded_as_sent() {
+        // given: a lost packet and no window sent yet
+        let (mut inner, _) = holes(4);
+        assert_eq!(inner.last_sent_window.get(), None);
+        // when: the retransmission goes out through the gate
+        let batch = inner.take_send_batch();
+        // then: its header holds the window, recorded as the one the peer holds
+        assert!(!batch.packets.is_empty());
+        let window = u32::from_le_bytes(batch.packets[0].0[8..12].try_into().unwrap());
+        assert_eq!(inner.last_sent_window.get(), Some(window));
+    }
+}

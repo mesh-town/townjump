@@ -189,6 +189,33 @@ async fn window_closed_by_cwnd_leaves_pacing_idle() {
     assert_eq!(timers.pacing.deadline(), TokioInstant::now() + FAR_FUTURE);
 }
 
+#[tokio::test(start_paused = true)]
+async fn rate_raise_rearms_pacing_timer() {
+    // given: a stream in debt at 1 byte/ms; the step stops on pacing and arms the timer far ahead
+    let (_peer, addr) = peer_socket();
+    let mut inner = wired(addr);
+    queue_n(&mut inner, 2, addr);
+    let pacing = &mut inner.congestion.pacing;
+    pacing.set_debt_mode(true);
+    pacing.set_rate(1);
+    pacing.try_consume(30_000, std::time::Instant::now());
+    let inner = shared(inner);
+    let mut timers = LoopTimers::new();
+    let _ = send_step(&inner, &mut timers, false).await;
+    let slow = timers.pacing.deadline();
+    assert!(slow > TokioInstant::now() + Duration::from_millis(500));
+    assert!(slow < TokioInstant::now() + Duration::from_secs(10));
+    // when: the rate grows while the stream waits for the debt, and the next step runs
+    inner.lock().unwrap().congestion.pacing.set_rate(10_000);
+    let _ = send_step(&inner, &mut timers, false).await;
+    // then: the timer moved to an earlier time, the old debt wait is cut short
+    assert!(
+        timers.pacing.deadline() < slow,
+        "deadline {:?} was not moved before {slow:?}",
+        timers.pacing.deadline()
+    );
+}
+
 // ── notify_step ──────────────────────────────────────────────────────────────
 
 #[tokio::test(start_paused = true)]

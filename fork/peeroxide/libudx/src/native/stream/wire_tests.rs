@@ -188,6 +188,21 @@ mod sending {
     }
 
     #[tokio::test]
+    async fn message_records_sent_window() {
+        // given: a connected stream with a socket, no window sent yet
+        let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut inner = stream_inner();
+        inner.connected = true;
+        inner.udp = Some(Arc::new(sock));
+        inner.remote_addr = Some("127.0.0.1:9".parse().unwrap());
+        assert_eq!(inner.last_sent_window.get(), None);
+        // when: a MESSAGE goes out
+        assert!(inner.send_message(b"x"));
+        // then: its window is recorded as the one the peer holds
+        assert!(inner.last_sent_window.get().is_some());
+    }
+
+    #[tokio::test]
     async fn ack_carries_next_send_seq_and_next_remote_seq() {
         // given: receive reached seq 3, an unsent seq 4 in the queue
         let mut wired = wired_stream().await;

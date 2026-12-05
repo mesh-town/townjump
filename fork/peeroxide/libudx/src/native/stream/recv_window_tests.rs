@@ -157,3 +157,34 @@ fn field_turns_pressure_on() {
         MIN_RECV_WINDOW.min(inner.recv_rwnd_cap)
     );
 }
+
+#[test]
+fn window_grows_with_live_reader() {
+    use std::time::{Duration, Instant};
+    // given: the automatic window on, a reader that takes everything at once, 100 ms round trip
+    let mut inner = stream_inner();
+    inner.enable_auto(2);
+    let rtt = Duration::from_millis(100);
+    inner.auto.as_mut().unwrap().rtt = Some(rtt);
+    let start = inner.advertised_window();
+    assert_eq!(start, 65_536);
+    let mut seq = 0;
+    let mut seen = vec![start];
+    // when: four epochs pass, each fills the advertised window and the reader takes it
+    for _ in 0..4 {
+        let bytes = inner.advertised_window() as usize;
+        inner.receive_data(seq, vec![0; bytes], FLAG_DATA);
+        inner.release_read(bytes);
+        seq += 1;
+        // the RTT sampler keeps the lowest value it saw and real time is near zero here: set the 100 ms again
+        inner.auto.as_mut().unwrap().rtt = Some(rtt);
+        inner.auto.as_mut().unwrap().epoch_start = Some(Instant::now() - rtt * 3 / 2);
+        inner.receive_data(seq, vec![0; 1000], FLAG_DATA);
+        inner.release_read(1000);
+        seq += 1;
+        seen.push(inner.advertised_window());
+    }
+    // then: every epoch grows the window, and it ends well above the start
+    assert!(seen.windows(2).all(|w| w[1] > w[0]), "{seen:?}");
+    assert!(inner.advertised_window() > 4 * start, "{seen:?}");
+}

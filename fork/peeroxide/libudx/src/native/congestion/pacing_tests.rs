@@ -253,3 +253,23 @@ fn new_takes_env_mode_and_positive_balance_is_replaced() {
     b.refill(t + 2 * MS); // a positive balance is replaced, not summed (same ceiling as C)
     assert_eq!(b.balance(), 1000);
 }
+
+#[test]
+fn zero_to_positive_rate_with_debt_clears_debt() {
+    let t = Instant::now();
+    let mut b = bucket(true, 1, t);
+    b.refill(t + MS);
+    // a packet leaves with a nearly empty bucket: a debt of about one packet, 1400 ms to pay at 1 byte/ms
+    assert!(b.try_consume(1400, t + MS));
+    assert_eq!(b.delay_for(t + MS), Duration::from_millis(1400));
+    // the rate drops to zero: refill leaves the bucket untouched however long it lasts
+    b.set_rate(0);
+    let later = t + Duration::from_secs(10);
+    b.refill(later);
+    assert!(b.balance() < 0, "no rate, no payment: {}", b.balance());
+    // the rate comes back: the whole idle time counts at once, the debt is gone
+    b.set_rate(1);
+    b.refill(later);
+    assert!(b.balance() > 0, "balance {}", b.balance());
+    assert_eq!(b.delay_for(later), Duration::ZERO);
+}
