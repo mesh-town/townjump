@@ -21,8 +21,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
 blake2 = "0.10"
-ed25519-dalek = { version = "2", features = ["rand_core"] }
-curve25519-dalek = "4"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize", "rand_core"] }
+curve25519-dalek = { version = "4", default-features = false, features = ["alloc", "zeroize"] }
 sha2 = "0.10"
 chacha20poly1305 = "0.10"
 chacha20 = "0.9"
