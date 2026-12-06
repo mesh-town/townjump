@@ -31,7 +31,7 @@ async fn lan_discovery_errors_do_not_fail_the_dht_path() {
 
 /// Dials the address a LAN answer named with a second node: the handshake must be accepted.
 async fn dial(port: u16, key: &KeyPair, addr: SocketAddrV4) {
-    let client = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
+    let client = node(&closed_factory(), setup(port, ProbeStart::Now)).await;
     let node = &client.node;
     let dialed = node.handle.connect_to(
         &node.identity,
@@ -48,7 +48,8 @@ async fn dial(port: u16, key: &KeyPair, addr: SocketAddrV4) {
 async fn lan_answers_only_once_the_server_accepts_handshakes() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let dht = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
+    // A dead bootstrap keeps `listen` busy for seconds: that is the window this test watches, so it must stay open.
+    let dht = node(&closed_factory(), setup(port, ProbeStart::Now)).await;
     let (server, _incoming) = dht.create_server(ServerOpts::default()).expect("server");
     let key = key_pair(SEED);
     let listen = tokio::spawn({
