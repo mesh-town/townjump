@@ -14,6 +14,12 @@ use std::time::Duration;
 mod rack_walk;
 use rack_walk::SendOrder;
 
+#[path = "sent_map_resend.rs"]
+mod resend;
+
+#[path = "sent_map_check.rs"]
+mod check;
+
 #[path = "sent_map_index.rs"]
 mod seq_index;
 use seq_index::SeqIndex;
@@ -191,124 +197,6 @@ impl SentMap {
         self.resent
     }
 
-    /// RTO marking (C 1203-1228): the head and all with `time_sent + rack.rtt + reo_wnd < now`, without SACK and not yet lost
-    /// (lost ones already wait for retransmission, C 1207-1209). Result — marked numbers ascending.
-    pub(super) fn mark_rto_lost(&mut self, reo_wnd: Duration, now: Instant) -> Vec<Seq> {
-        let wait = self.rack.rtt + reo_wnd;
-        let head = self.map.keys().next().copied();
-        let lost: Vec<Seq> = self
-            .map
-            .iter_mut()
-            .filter(|(seq, p)| {
-                !p.sacked && !p.lost && (Some(**seq) == head || p.time_sent + wait < now)
-            })
-            .map(|(&seq, p)| {
-                p.lost = true;
-                self.order.remove(seq, p.time_sent);
-                seq
-            })
-            .collect();
-        lost.iter().for_each(|&seq| self.lost_seqs.add(seq));
-        self.lost += lost.len() as u32;
-        lost
-    }
-
-    /// Packets awaiting retransmission (C `retransmit_queue.len`).
-    pub(super) fn lost(&self) -> u32 {
-        self.lost
-    }
-
-    /// The first number awaiting retransmission after `after` (`None` — from the head), ascending.
-    pub(super) fn first_lost(&self, after: Option<Seq>) -> Option<Seq> {
-        self.lost_seqs.first_after(after)
-    }
-
-    /// Retransmission of lost `seq` (C `_send_packet` for a retransmission): loss cleared, packet in flight, `resent` += 1.
-    /// Result — a copy and "was an MTU probe"; `None` — no such number or it is not lost.
-    pub(super) fn resend(&mut self, seq: Seq, now: Instant) -> Option<(Vec<u8>, bool)> {
-        let pkt = self.map.get_mut(&seq).filter(|p| p.lost)?;
-        pkt.lost = false;
-        self.lost -= 1;
-        self.lost_seqs.remove(seq);
-        let before = pkt.packet.len();
-        let out = resend_one(pkt, now);
-        self.unsacked_bytes -= before - out.0.len();
-        self.resent = self.resent.wrapping_add(1);
-        self.order.add(seq, now);
-        Some(out)
-    }
-
-    /// New packet rate snapshot on retransmission (C `udx__rate_pkt_sent` in `_send_packet`); does not touch the counters.
-    pub(super) fn set_rate_info(&mut self, seq: Seq, info: PacketRateInfo) {
-        if let Some(pkt) = self.map.get_mut(&seq) {
-            pkt.rate_info = Some(info);
-        }
-    }
-
-    /// Pins the route of a sent packet; a retransmission goes there (`None` — the current remote address).
-    pub(super) fn set_route(&mut self, seq: Seq, addr: Option<SocketAddr>) {
-        if let Some(pkt) = self.map.get_mut(&seq) {
-            pkt.remote_addr = addr;
-        }
-    }
-
-    /// Pins `addr` as the route of every sent packet without one (a route change keeps the flight on the old path).
-    pub(super) fn stamp_route(&mut self, addr: SocketAddr) {
-        for pkt in self.map.values_mut().filter(|p| p.remote_addr.is_none()) {
-            pkt.remote_addr = Some(addr);
-        }
-    }
-
-    /// Cross-check of the counters against a map walk. `debug_assert_eq!` — the walk is not computed in release.
-    pub(super) fn debug_check(&self) {
-        debug_assert_eq!(
-            (self.inflight(), self.sacked, self.lost, self.highest_sacked),
-            self.recount(),
-            "outgoing counters diverged from the packet flags"
-        );
-        debug_assert_eq!(
-            self.unsacked_bytes,
-            self.recount_bytes(),
-            "unsacked_bytes diverged from the lengths of packets without SACK"
-        );
-        self.debug_check_order();
-        let map = &self.map;
-        self.unsacked.debug_check(
-            map.iter().filter(|(_, p)| !p.sacked).map(|(&s, _)| s),
-            "unsacked",
-        );
-        self.lost_seqs.debug_check(
-            map.iter().filter(|(_, p)| p.lost).map(|(&s, _)| s),
-            "lost_seqs",
-        );
-        debug_assert_eq!(self.unsacked.len(), map.len() - self.sacked as usize);
-        debug_assert_eq!(self.lost_seqs.len(), self.lost as usize);
-    }
-
-    /// The same four values by walking the map: `inflight` and the highest SACK — as they were computed before the counters.
-    fn recount(&self) -> (u32, u32, u32, Option<Seq>) {
-        let count =
-            |keep: fn(&SentPacket) -> bool| self.map.values().filter(|p| keep(p)).count() as u32;
-        let highest = self
-            .map
-            .iter()
-            .filter(|(_, p)| p.sacked)
-            .map(|(&seq, _)| seq)
-            .max();
-        (
-            count(|p| !p.sacked && !p.lost),
-            count(|p| p.sacked),
-            count(|p| p.lost),
-            highest,
-        )
-    }
-
-    /// Sum of lengths of packets without SACK by walking the map.
-    fn recount_bytes(&self) -> usize {
-        let unsacked = self.map.values().filter(|p| !p.sacked);
-        unsacked.map(|p| p.packet.len()).sum()
-    }
-
     fn count(&mut self, seq: Seq, pkt: &SentPacket) {
         self.sacked += u32::from(pkt.sacked);
         self.lost += u32::from(pkt.lost);
@@ -332,17 +220,6 @@ impl SentMap {
             self.highest_sacked = None;
         }
     }
-}
-
-/// Retransmission of one packet: removes the MTU probe padding, counts the retransmission. Result — a copy of the packet and "was a probe".
-fn resend_one(pkt: &mut SentPacket, now: Instant) -> (Vec<u8>, bool) {
-    let was_probe = std::mem::take(&mut pkt.is_mtu_probe);
-    if was_probe {
-        strip_probe_padding(&mut pkt.packet);
-    }
-    pkt.retransmit_count += 1;
-    pkt.time_sent = now;
-    (pkt.packet.clone(), was_probe)
 }
 
 #[cfg(test)]
