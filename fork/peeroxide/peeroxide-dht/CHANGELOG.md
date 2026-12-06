@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bootstrap host names are resolved again when a query is short of nodes, as in `dht-rpc`; `mutable_put` and `mutable_get` do not wait for the bootstrap walk.
+- The final holepunch round ends the connect on any reply code other than NONE (`punching = false` and `punch()` = false included); TRY_LATER is not retried.
+- LAN candidates use the JS `isPrivate` rule (reserved and public addresses are never candidates); the `matchAddress` pick comes second, after an address on an own subnet.
 - `SecretStream::into_split` halves share the stream state: they send keepalive and enforce the idle timeout while the read half waits in `read()`, and a cancelled `read()`/`write()` loses no bytes and never tears a frame. The type parameter of `SecretStreamReadHalf`/`SecretStreamWriteHalf` is now the stream type (was: the transport half).
 - An incoming `PING_NAT` is answered to the sender's host and the port in the request value (was: to the address of the request).
 - `suspend`/`resume` wake-up turns an adaptive persistent node back to ephemeral and restores `firewalled` from the config.

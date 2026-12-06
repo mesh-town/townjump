@@ -3,6 +3,36 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.55
+
+Versions 0.1.49 to 0.1.55 are listed together.
+
+- `--filemanager --safe-mode`: a failed seek while the server sends a file gives 500.
+- `--filemanager --safe-mode`: the server reads the request head and body in linear time. Chunked bodies follow the
+  strict framing of Node.js (llhttp): a bad chunk-size line, a bad trailer, a bare LF or a bare CR gives 400 at once.
+  The limit of a chunk-size line is 16 KiB.
+- `--filemanager --safe-mode`: the folder list is read from an open folder, not from a path. The server reads at most
+  50 000 entries. If the folder has more, the answer is 500. A POST that creates a file or a folder works relative to
+  the open parent folder.
+- `--filemanager --safe-mode`: after a response that closes the connection, the server keeps reading and discards the
+  data until the client closes. The idle and total limits stay in force.
+- `--filemanager`: if the root is not a plain path (for example `/`), the folder selector shows paths relative to the
+  root. With a plain root, the page does not change.
+- The stripped binary is about 48 KiB smaller.
+- The DHT node does not wait for the bootstrap walk in `mutable_put` and `mutable_get`. With a dead bootstrap node,
+  `get` and `put` together take 8 s, before 12 s. A node that starts through a bootstrap host name resolves the name
+  again when a query is short of nodes, as `dht-rpc` does.
+- A SecretStream that was split into two halves shares one state. Both halves send keepalive and enforce the idle
+  timeout. A cancelled read or write loses no bytes.
+- The last holepunch round ends the connect on any reply code other than NONE. A peer that does not punch gives a
+  failed connect at once, and TRY_LATER is not retried.
+- LAN candidates follow the rules of the JS `bogon` library: a private address is a LAN candidate, and a reserved or
+  public address is not. After an address on a subnet of the node, the candidate with the most leading octets in
+  common comes next.
+- libudx: the diagnostic tokens `UDX_DIAG=nof1` and `UDX_FIX=legacy` are removed. The default behavior does not
+  change. The node ignores the old tokens.
+- libudx: the counter of delivered packets wraps at `u32::MAX`.
+
 ## 0.1.48
 
 - `--filemanager --safe-mode`: every response has the headers `X-Content-Type-Options: nosniff` and

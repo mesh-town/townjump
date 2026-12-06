@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `UDX_DIAG=nof1` and `UDX_FIX=legacy` removed; F1 exit, pacer refill and inline send after ACK are always on; the old tokens are ignored.
+- The delivered-packet counter wraps at `u32::MAX`.
 - The automatic receive window grows by pressure above 256 KiB by at most four seconds of the reader's rate (token `rwgN` sets the seconds, `rwg0` turns the gate off). The gate never limits growth below the pool divided by the number of streams that hold bytes of the node's budget (token `rwcK`, default 8192 KiB): a lone stream grows freely, a crowd keeps the gate. Token `rwtK` frees a reader that took K KiB or more in four seconds; by default there is no such threshold.
 - The "stream failed: exceeded max RTO timeouts" warning carries local_id, remote_addr, unacked, closing and age_ms.
 - Loss detection follows the send order (RACK with `reo_wnd = 0`): a packet below the highest SACK is lost only if it was sent earlier than the latest delivered SACKed packet that was never re-sent, and a hole is re-sent at most once per RTT; an RTT sample is not taken from a SACKed packet. Before this every ACK re-marked and re-sent the same holes, and after a burst loss the storm of re-sends overran the receiver's UDP buffer and stalled the transfer (which is why `WRITE_HIGH_WATER` had to stay at 512 KiB).
