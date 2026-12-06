@@ -126,3 +126,50 @@ fn get_is_case_insensitive_on_query() {
     assert_eq!(h.get("Range"), Some("a"));
     assert_eq!(h.get("nope"), None);
 }
+
+struct Bytewise(std::collections::VecDeque<u8>);
+
+impl tokio::io::AsyncRead for Bytewise {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        out: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        if let Some(b) = self.0.pop_front() {
+            out.put_slice(&[b]);
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn head_bytewise_work_is_linear() {
+    let mut input = b"GET / HTTP/1.1\r\nHost: x\r\nX-Pad: ".to_vec();
+    let pad = 16 * 1024 - 1 - input.len() - 4;
+    input.extend(std::iter::repeat_n(b'a', pad));
+    input.extend_from_slice(b"\r\n\r\n");
+    let size = input.len();
+    let mut r = Bytewise(input.into());
+    let mut buf = Vec::new();
+    work::take();
+    let got = read_head(&mut r, &mut buf).await.unwrap();
+    head(got);
+    let w = work::take();
+    assert!(w <= 8 * size, "work {w} for input {size}");
+}
+
+#[tokio::test]
+async fn head_leading_crlf_work_is_linear() {
+    let mut input = b"\r\n".repeat(4096);
+    input.extend_from_slice(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+    let size = input.len();
+    let (mut a, mut b) = duplex(1 << 16);
+    a.write_all(&input).await.unwrap();
+    drop(a);
+    let mut buf = Vec::new();
+    work::take();
+    let got = read_head(&mut b, &mut buf).await.unwrap();
+    head(got);
+    let w = work::take();
+    assert!(w <= 8 * size, "work {w} for input {size}");
+}

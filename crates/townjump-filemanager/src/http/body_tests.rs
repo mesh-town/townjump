@@ -1,4 +1,5 @@
 use super::*;
+use tokio::io::AsyncRead;
 use tokio::io::{AsyncWriteExt, DuplexStream, duplex};
 
 async fn feed(input: &[u8]) -> DuplexStream {
@@ -93,4 +94,69 @@ fn framing_from_headers() {
         Framing::Chunked
     );
     assert_eq!(framing(&Headers::default()), Framing::None);
+}
+
+/// Reader that returns one byte per `read`.
+struct Bytewise(std::collections::VecDeque<u8>);
+
+impl AsyncRead for Bytewise {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        out: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        if let Some(b) = self.0.pop_front() {
+            out.put_slice(&[b]);
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn tiny_chunks_work_is_linear() {
+    let mut input = Vec::new();
+    for _ in 0..2730 {
+        input.extend_from_slice(b"1\r\nX\r\n");
+    }
+    input.extend_from_slice(b"0\r\n\r\n");
+    let size = input.len();
+    let mut r = feed(&input).await;
+    work::take();
+    let got = read_body(&mut r, &mut Vec::new(), Framing::Chunked, 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(got, BodyRead::Body(vec![b'X'; 2730]));
+    let w = work::take();
+    assert!(w <= 8 * size, "work {w} for input {size}");
+}
+
+#[tokio::test]
+async fn chunk_line_bytewise_work_is_linear() {
+    let mut input = b"1;".to_vec();
+    input.extend(std::iter::repeat_n(b'a', 8000));
+    input.extend_from_slice(b"\r\nX\r\n0\r\n\r\n");
+    let size = input.len();
+    let mut r = Bytewise(input.into());
+    work::take();
+    let got = read_body(&mut r, &mut Vec::new(), Framing::Chunked, 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(got, BodyRead::Body(b"X".to_vec()));
+    let w = work::take();
+    assert!(w <= 8 * size, "work {w} for input {size}");
+}
+
+#[tokio::test]
+async fn tail_kept_after_tiny_chunks() {
+    let mut input = Vec::new();
+    for _ in 0..100 {
+        input.extend_from_slice(b"1\r\nX\r\n");
+    }
+    input.extend_from_slice(b"0\r\n\r\nNEXT");
+    let mut r = feed(&input).await;
+    let mut buf = Vec::new();
+    drain_body(&mut r, &mut buf, Framing::Chunked)
+        .await
+        .unwrap();
+    assert_eq!(buf, b"NEXT");
 }

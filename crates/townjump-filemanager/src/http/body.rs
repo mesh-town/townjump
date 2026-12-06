@@ -1,5 +1,6 @@
 // JS: node/lib/_http_incoming + llhttp (Content-Length, chunked).
 use super::head::Headers;
+use super::work;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
@@ -74,7 +75,17 @@ fn invalid(msg: &str) -> io::Error {
 }
 
 /// Read more bytes into `buf`; end of stream in the middle of the body is an error.
-async fn fill<R: AsyncRead + Unpin>(r: &mut R, buf: &mut Vec<u8>) -> io::Result<()> {
+/// The consumed prefix (`*pos` bytes) is removed first, so each byte moves once.
+async fn fill<R: AsyncRead + Unpin>(
+    r: &mut R,
+    buf: &mut Vec<u8>,
+    pos: &mut usize,
+) -> io::Result<()> {
+    if *pos > 0 {
+        work::add(buf.len() - *pos);
+        buf.drain(..*pos);
+        *pos = 0;
+    }
     let mut chunk = [0u8; 16384];
     let n = r.read(&mut chunk).await?;
     if n == 0 {
@@ -84,22 +95,35 @@ async fn fill<R: AsyncRead + Unpin>(r: &mut R, buf: &mut Vec<u8>) -> io::Result<
     Ok(())
 }
 
-/// Line up to CRLF (excluding it), removed from the start of `buf`.
-async fn read_line<R: AsyncRead + Unpin>(r: &mut R, buf: &mut Vec<u8>) -> io::Result<Vec<u8>> {
+/// Line up to CRLF (excluding it), starting at `*pos`; `*pos` moves past the CRLF.
+async fn read_line<R: AsyncRead + Unpin>(
+    r: &mut R,
+    buf: &mut Vec<u8>,
+    pos: &mut usize,
+) -> io::Result<Vec<u8>> {
+    // Bytes of the current line already searched.
+    let mut scanned: usize = 0;
     loop {
-        if let Some(i) = buf.windows(2).position(|w| w == b"\r\n") {
-            let line = buf[..i].to_vec();
-            buf.drain(..i + 2);
+        let from = (*pos + scanned.saturating_sub(1)).min(buf.len());
+        let hit = buf[from..].windows(2).position(|w| w == b"\r\n");
+        work::add(hit.map_or(buf.len() - from, |i| i + 2));
+        if let Some(i) = hit {
+            let end = from + i;
+            let line = buf[*pos..end].to_vec();
+            work::add(line.len());
+            *pos = end + 2;
             return Ok(line);
         }
-        if buf.len() > MAX_LINE {
+        scanned = buf.len() - *pos;
+        if scanned > MAX_LINE {
             return Err(invalid("chunked line too long"));
         }
-        fill(r, buf).await?;
+        fill(r, buf, pos).await?;
     }
 }
 
 /// Passes body chunks to `sink`; `false` from `sink` means stop (the caller knows why).
+/// On exit `buf` starts at the first unread byte.
 async fn consume<R, F>(
     r: &mut R,
     buf: &mut Vec<u8>,
@@ -110,17 +134,22 @@ where
     R: AsyncRead + Unpin,
     F: FnMut(&[u8]) -> bool,
 {
-    match framing {
+    let mut pos = 0;
+    let res = match framing {
         Framing::None => Ok(()),
-        Framing::Length(n) => take_exact(r, buf, n, &mut sink).await.map(|_| ()),
-        Framing::Chunked => consume_chunked(r, buf, &mut sink).await,
-    }
+        Framing::Length(n) => take_exact(r, buf, &mut pos, n, &mut sink).await.map(|_| ()),
+        Framing::Chunked => consume_chunked(r, buf, &mut pos, &mut sink).await,
+    };
+    work::add(buf.len() - pos);
+    buf.drain(..pos);
+    res
 }
 
 /// `false` — `sink` stopped the read.
 async fn take_exact<R, F>(
     r: &mut R,
     buf: &mut Vec<u8>,
+    pos: &mut usize,
     mut left: u64,
     sink: &mut F,
 ) -> io::Result<bool>
@@ -129,12 +158,12 @@ where
     F: FnMut(&[u8]) -> bool,
 {
     while left > 0 {
-        if buf.is_empty() {
-            fill(r, buf).await?;
+        if *pos == buf.len() {
+            fill(r, buf, pos).await?;
         }
-        let k = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-        let keep_going = sink(&buf[..k]);
-        buf.drain(..k);
+        let k = (buf.len() - *pos).min(usize::try_from(left).unwrap_or(usize::MAX));
+        let keep_going = sink(&buf[*pos..*pos + k]);
+        *pos += k;
         left -= k as u64;
         if !keep_going {
             return Ok(false);
@@ -143,23 +172,28 @@ where
     Ok(true)
 }
 
-async fn consume_chunked<R, F>(r: &mut R, buf: &mut Vec<u8>, sink: &mut F) -> io::Result<()>
+async fn consume_chunked<R, F>(
+    r: &mut R,
+    buf: &mut Vec<u8>,
+    pos: &mut usize,
+    sink: &mut F,
+) -> io::Result<()>
 where
     R: AsyncRead + Unpin,
     F: FnMut(&[u8]) -> bool,
 {
     loop {
-        let line = read_line(r, buf).await?;
+        let line = read_line(r, buf, pos).await?;
         let size = parse_chunk_size(&line)?;
         if size == 0 {
             // trailers up to the empty line
-            while !read_line(r, buf).await?.is_empty() {}
+            while !read_line(r, buf, pos).await?.is_empty() {}
             return Ok(());
         }
-        if !take_exact(r, buf, size, sink).await? {
+        if !take_exact(r, buf, pos, size, sink).await? {
             return Ok(());
         }
-        if !read_line(r, buf).await?.is_empty() {
+        if !read_line(r, buf, pos).await?.is_empty() {
             return Err(invalid("no CRLF after chunk"));
         }
     }

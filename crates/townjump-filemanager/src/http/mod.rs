@@ -3,3 +3,4 @@ pub(crate) mod body;
 pub(crate) mod date;
 pub(crate) mod head;
 pub(crate) mod response;
+pub(crate) mod work;

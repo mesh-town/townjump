@@ -1,5 +1,6 @@
 // JS: node/lib/_http_common + llhttp (request line and header parsing).
 // Node: maxHeaderSize 16 KiB -> 431; http.METHODS methods; duplicate headers per _addHeaderLine.
+use super::work;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
@@ -122,22 +123,32 @@ pub(crate) async fn read_head<R: AsyncRead + Unpin>(
     r: &mut R,
     buf: &mut Vec<u8>,
 ) -> io::Result<HeadRead> {
+    // Bytes of `buf` already searched for the end of the head.
+    let mut scanned = 0;
     loop {
         // llhttp skips empty lines before the request line.
-        while buf.starts_with(b"\r\n") {
-            buf.drain(..2);
+        let mut pairs = 0;
+        while buf[pairs * 2..].starts_with(b"\r\n") {
+            pairs += 1;
         }
-        if let Some(p) = find_end(buf) {
+        if pairs > 0 {
+            work::add(buf.len());
+            buf.drain(..pairs * 2);
+            scanned = 0;
+        }
+        if let Some(p) = find_end(buf, scanned) {
             if p + 4 > MAX_HEAD {
                 return Ok(HeadRead::Reject(Reject::HeaderTooLarge));
             }
             let parsed = parse_head(&buf[..p]);
+            work::add(buf.len());
             buf.drain(..p + 4);
             return Ok(match parsed {
                 Ok(h) => HeadRead::Head(h),
                 Err(rj) => HeadRead::Reject(rj),
             });
         }
+        scanned = buf.len();
         if buf.len() > MAX_HEAD {
             return Ok(HeadRead::Reject(Reject::HeaderTooLarge));
         }
@@ -150,8 +161,12 @@ pub(crate) async fn read_head<R: AsyncRead + Unpin>(
     }
 }
 
-fn find_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4).position(|w| w == b"\r\n\r\n")
+/// Searches for the end of the head; `scanned` bytes at the start were searched before.
+fn find_end(buf: &[u8], scanned: usize) -> Option<usize> {
+    let from = scanned.saturating_sub(3).min(buf.len());
+    let hit = buf[from..].windows(4).position(|w| w == b"\r\n\r\n");
+    work::add(hit.map_or(buf.len() - from, |i| i + 4));
+    hit.map(|i| i + from)
 }
 
 /// Lines split by CRLF; the caller's parsing rejects lone CR/LF inside a line.
