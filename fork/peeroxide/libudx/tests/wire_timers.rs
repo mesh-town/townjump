@@ -130,6 +130,12 @@ mod silent_peer {
             let (result, elapsed) = write.await.expect("write task");
             // then: jq .rto.packets[].approxMs = 0,1000,3000,5000,7000,9000,11000 (all seq 0)
             let data = matching(&packets, FLAG_DATA);
+            // the first packet goes out with the write, not after a timer
+            assert!(
+                data.first()
+                    .is_some_and(|(ms, _)| *ms <= TOLERANCE_MS + late_allowance_ms(0)),
+                "first packet no later than {TOLERANCE_MS} ms (plus lateness) after write: {data:?}"
+            );
             assert_offsets(&data, &[0, 1000, 3000, 5000, 7000, 9000, 11_000]);
             assert!(
                 data.iter().all(|(_, p)| seq_of(p) == 0),

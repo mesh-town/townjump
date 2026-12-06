@@ -27,7 +27,9 @@ mod over_the_network {
         // then: B never gets through, so nothing is matched
         assert!(b.is_err(), "B is refused, so its pairing fails");
         assert!(a.is_err(), "A has no partner");
-        assert_eq!(n.relay.stats().pairings_matched, 0);
+        let stats = n.relay.stats();
+        assert_eq!(stats.pairings_matched, 0);
+        assert_eq!(stats.sessions_active, 0, "a refused key holds no session");
     }
 
     #[tokio::test(flavor = "multi_thread")]

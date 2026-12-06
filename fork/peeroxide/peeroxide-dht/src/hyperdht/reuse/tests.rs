@@ -299,6 +299,8 @@ mod socket_identity {
 
 #[path = "forwarder_tests.rs"]
 mod forwarder;
+#[path = "lease_lifetime_tests.rs"]
+mod lease_lifetime;
 #[path = "routes_tests.rs"]
 mod routes;
 
