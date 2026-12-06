@@ -10,7 +10,7 @@ use super::io::IoState;
 use super::peer_header::PendingHeader;
 use super::timers::Timers;
 use crate::noise::{self, Keypair};
-use crate::secretstream::{self, ABYTES, HEADERBYTES, KEYBYTES};
+use crate::secretstream::{self, HEADERBYTES, KEYBYTES};
 
 /// An encrypted bidirectional stream.
 ///
@@ -184,22 +184,21 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     }
 
     /// Encrypt and send `data` as a single framed message.
+    ///
+    /// The frame is built in two steps: queued (a frame an earlier cancelled call left half-sent
+    /// goes out first), then handed to the transport and flushed. Dropping the future never tears
+    /// a frame: before the first step finishes nothing is sent; after it the whole frame stays
+    /// queued and goes out with the next `write`, `shutdown` or keepalive. So a caller that
+    /// cancels a `write` cannot tell whether the data was sent, as with `write_all`.
+    /// A `write` that returned has handed its frame to the transport and flushed it.
     pub async fn write(&mut self, data: &[u8]) -> Result<(), SecretStreamError> {
-        // A frame left half-written by `AsyncWrite::poll_write` goes out first.
-        std::future::poll_fn(|cx| self.poll_drain_tx(cx)).await?;
-        let encrypted = self.encrypt.next(data);
-        // encrypted = [enc_tag(1)][ciphertext][mac(16)] = data.len() + ABYTES bytes
-        debug_assert_eq!(encrypted.len(), data.len() + ABYTES);
-        self.timers.tx_sent();
-        write_frame(&mut self.raw, &encrypted).await
+        std::future::poll_fn(|cx| self.poll_queue(cx, data)).await?;
+        std::future::poll_fn(|cx| self.poll_send(cx)).await
     }
 
     /// Gracefully close the write half, sending a FIN to the remote peer.
     pub async fn shutdown(&mut self) -> Result<(), SecretStreamError> {
-        use tokio::io::AsyncWriteExt;
-        self.timers.stop_keep_alive();
-        std::future::poll_fn(|cx| self.poll_drain_tx(cx)).await?;
-        self.raw.shutdown().await.map_err(SecretStreamError::Io)
+        std::future::poll_fn(|cx| self.poll_end(cx)).await
     }
 
     /// Read and decrypt the next framed message.
@@ -210,34 +209,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     /// finished by the next call. Serves the keepalive and idle-timeout timers
     /// (`TimedOut` arrives as [`SecretStreamError::Io`]).
     pub async fn read(&mut self) -> Result<Option<Vec<u8>>, SecretStreamError> {
-        std::future::poll_fn(|cx| self.poll_peer_header(cx)).await?;
-        loop {
-            let frame = std::future::poll_fn(|cx| self.poll_frame_timed(cx))
-                .await
-                .map_err(frame_error)?;
-            let Some(frame) = frame else {
-                return Ok(None);
-            };
-            let plaintext = self.decrypt_frame(&frame)?;
-            // Drop empty keepalive messages (match Node.js behavior).
-            if !plaintext.is_empty() {
-                return Ok(Some(plaintext));
-            }
-        }
-    }
-
-    fn decrypt_frame(&mut self, frame: &[u8]) -> Result<Vec<u8>, SecretStreamError> {
-        if frame.len() < ABYTES {
-            return Err(SecretStreamError::Decrypt(
-                secretstream::SecretstreamError::CiphertextTooShort,
-            ));
-        }
-        let decrypt = self
-            .decrypt
-            .as_mut()
-            .ok_or(SecretStreamError::HandshakeIncomplete)?;
-        let (plaintext, _tag) = decrypt.next(frame)?;
-        Ok(plaintext)
+        std::future::poll_fn(|cx| self.poll_message(cx)).await
     }
 
     /// Remote peer's static Ed25519 public key.
@@ -264,14 +236,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     pub fn into_inner(self) -> T {
         self.raw
     }
-}
-
-/// EOF inside a frame keeps its handshake-style error; any other transport error stays `Io`.
-pub(super) fn frame_error(e: std::io::Error) -> SecretStreamError {
-    if e.kind() == std::io::ErrorKind::UnexpectedEof {
-        return SecretStreamError::UnexpectedEof;
-    }
-    SecretStreamError::Io(e)
 }
 
 #[cfg(test)]

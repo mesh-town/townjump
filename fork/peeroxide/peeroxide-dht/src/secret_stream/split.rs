@@ -1,128 +1,104 @@
 //! Owned read/write halves of a `SecretStream` and `SecretStream::into_split`.
 // JS: @hyperswarm/secret-stream/index.js
 
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
+use std::future::poll_fn;
+use std::io;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::error::SecretStreamError;
-use super::frame::{read_frame, write_frame};
-use super::peer_header::PendingHeader;
 use super::session::SecretStream;
-use crate::secretstream::{self, ABYTES};
+
+/// What both halves hold: the whole stream, locked for the length of one `poll` only.
+type Shared<T> = Arc<Mutex<SecretStream<T>>>;
+
+/// Lock the stream; a half that panicked inside a `poll` leaves it mid-frame, so it is not reused.
+fn lock<T>(
+    shared: &Mutex<SecretStream<T>>,
+) -> Result<MutexGuard<'_, SecretStream<T>>, SecretStreamError> {
+    shared
+        .lock()
+        .map_err(|_| SecretStreamError::Io(io::Error::other("secret stream half panicked")))
+}
 
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     /// Split the stream into owned read and write halves.
     ///
-    /// The underlying transport is split with [`tokio::io::split`]; the
-    /// decryptor (`Pull`) moves into the [`SecretStreamReadHalf`] and the
-    /// encryptor (`Push`) moves into the [`SecretStreamWriteHalf`]. Because the
-    /// two halves own disjoint cipher state, they can be driven from separate
-    /// tasks concurrently without either half cancelling the other's in-flight
-    /// framed read/write. Wire framing and cipher behavior are identical to the
-    /// unsplit [`SecretStream::read`]/[`SecretStream::write`].
+    /// Both halves share the whole stream (transport, ciphers, timers, frame buffers) behind
+    /// a lock that is taken for one `poll` at a time and never held across an `.await`, so the
+    /// halves can be driven from separate tasks. Wire framing and cipher behavior are identical
+    /// to the unsplit [`SecretStream::read`]/[`SecretStream::write`].
     ///
-    /// The halves carry no keepalive and no idle timeout: the timers of
-    /// [`SecretStream::set_keep_alive`]/[`SecretStream::set_timeout`] stay behind.
-    pub fn into_split(
-        self,
-    ) -> (
-        SecretStreamReadHalf<ReadHalf<T>>,
-        SecretStreamWriteHalf<WriteHalf<T>>,
-    ) {
-        let (read_raw, write_raw) = tokio::io::split(self.raw);
+    /// The halves carry the keepalive and the idle timeout set by
+    /// [`SecretStream::set_keep_alive`]/[`SecretStream::set_timeout`] before the split (a new
+    /// stream sends a keepalive every [`DEFAULT_KEEP_ALIVE`](super::DEFAULT_KEEP_ALIVE)). The
+    /// timers run while the reading half waits in [`SecretStreamReadHalf::read`]: a keepalive goes
+    /// out from there, and the idle timeout fails that `read` with `TimedOut`. A write-only
+    /// half sends no keepalive and sees no timeout. Writes still work after the timeout.
+    ///
+    /// A frame half-read or half-written before the split carries on through the halves.
+    pub fn into_split(self) -> (SecretStreamReadHalf<T>, SecretStreamWriteHalf<T>) {
+        let shared = Arc::new(Mutex::new(self));
         (
             SecretStreamReadHalf {
-                raw: read_raw,
-                decrypt: self.decrypt,
-                pending_header: self.pending_header,
+                shared: Arc::clone(&shared),
             },
-            SecretStreamWriteHalf {
-                raw: write_raw,
-                encrypt: self.encrypt,
-            },
+            SecretStreamWriteHalf { shared },
         )
     }
 }
 
 /// Owned read half of a [`SecretStream`], produced by [`SecretStream::into_split`].
 ///
-/// Holds the decryptor and the read side of the underlying transport. Its
-/// [`read`](SecretStreamReadHalf::read) mirrors [`SecretStream::read`] exactly
-/// (same length-prefixed framing, same empty-keepalive handling, same AEAD
-/// decryption).
-pub struct SecretStreamReadHalf<R> {
-    raw: R,
-    decrypt: Option<secretstream::Pull>,
-    pending_header: Option<PendingHeader>,
+/// Its [`read`](SecretStreamReadHalf::read) mirrors [`SecretStream::read`] exactly (same
+/// length-prefixed framing, same empty-keepalive handling, same AEAD decryption, same timers).
+pub struct SecretStreamReadHalf<T> {
+    shared: Shared<T>,
 }
 
-impl<R: AsyncRead + Unpin + Send> SecretStreamReadHalf<R> {
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStreamReadHalf<T> {
     /// Read and decrypt the next framed message.
     ///
-    /// Returns `Ok(None)` on clean EOF, `Ok(Some(plaintext))` for data
-    /// messages. Empty messages (keepalives) are silently consumed and the next
-    /// message is read. Identical framing/cipher semantics to
-    /// [`SecretStream::read`].
+    /// Returns `Ok(None)` on clean EOF, `Ok(Some(plaintext))` for data messages. Empty messages
+    /// (keepalives) are silently consumed and the next message is read. Identical semantics to
+    /// [`SecretStream::read`]: cancel-safe, and it serves the keepalive and the idle timeout
+    /// (`TimedOut` arrives as [`SecretStreamError::Io`]) while it waits.
+    ///
+    /// After the other half panicked inside a `poll`, every call fails with an I/O error.
     pub async fn read(&mut self) -> Result<Option<Vec<u8>>, SecretStreamError> {
-        if let Some(pending) = &self.pending_header {
-            let msg = read_frame(&mut self.raw)
-                .await?
-                .ok_or(SecretStreamError::UnexpectedEof)?;
-            self.decrypt = Some(pending.accept(&msg)?);
-            self.pending_header = None;
-        }
-        loop {
-            let msg = match read_frame(&mut self.raw).await? {
-                Some(m) => m,
-                None => return Ok(None),
-            };
-
-            if msg.len() < ABYTES {
-                return Err(SecretStreamError::Decrypt(
-                    secretstream::SecretstreamError::CiphertextTooShort,
-                ));
-            }
-
-            let decrypt = self
-                .decrypt
-                .as_mut()
-                .ok_or(SecretStreamError::HandshakeIncomplete)?;
-            let (plaintext, _tag) = decrypt.next(&msg)?;
-
-            // Drop empty keepalive messages (match Node.js behavior).
-            if plaintext.is_empty() {
-                continue;
-            }
-
-            return Ok(Some(plaintext));
-        }
+        poll_fn(|cx| lock(&self.shared)?.poll_message(cx)).await
     }
 }
 
 /// Owned write half of a [`SecretStream`], produced by [`SecretStream::into_split`].
 ///
-/// Holds the encryptor and the write side of the underlying transport. Its
-/// [`write`](SecretStreamWriteHalf::write) mirrors [`SecretStream::write`]
-/// exactly.
-pub struct SecretStreamWriteHalf<W> {
-    raw: W,
-    encrypt: secretstream::Push,
+/// Its [`write`](SecretStreamWriteHalf::write) mirrors [`SecretStream::write`] exactly.
+pub struct SecretStreamWriteHalf<T> {
+    shared: Shared<T>,
 }
 
-impl<W: AsyncWrite + Unpin + Send> SecretStreamWriteHalf<W> {
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStreamWriteHalf<T> {
     /// Encrypt and send `data` as a single framed message.
     ///
-    /// Identical framing/cipher semantics to [`SecretStream::write`].
+    /// Same semantics as [`SecretStream::write`], including cancellation: dropping the future
+    /// never tears a frame, but the caller cannot tell whether the data was sent. A `write`
+    /// that returned has handed its frame to the transport and flushed it.
+    ///
+    /// After the other half panicked inside a `poll`, every call fails with an I/O error.
     pub async fn write(&mut self, data: &[u8]) -> Result<(), SecretStreamError> {
-        let encrypted = self.encrypt.next(data);
-        // encrypted = [enc_tag(1)][ciphertext][mac(16)] = data.len() + ABYTES bytes
-        debug_assert_eq!(encrypted.len(), data.len() + ABYTES);
-        write_frame(&mut self.raw, &encrypted).await
+        poll_fn(|cx| lock(&self.shared)?.poll_queue(cx, data)).await?;
+        poll_fn(|cx| lock(&self.shared)?.poll_send(cx)).await
     }
 
     /// Gracefully close the write half, sending a FIN to the remote peer.
     ///
-    /// Identical to [`SecretStream::shutdown`].
+    /// Identical to [`SecretStream::shutdown`]: it also stops the keepalive.
     pub async fn shutdown(&mut self) -> Result<(), SecretStreamError> {
-        self.raw.shutdown().await.map_err(SecretStreamError::Io)
+        poll_fn(|cx| lock(&self.shared)?.poll_end(cx)).await
     }
 }
+
+#[cfg(test)]
+#[path = "split_tests.rs"]
+mod tests;

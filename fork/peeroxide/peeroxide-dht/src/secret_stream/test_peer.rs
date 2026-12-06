@@ -73,8 +73,13 @@ impl Peer {
         Self { raw, rx, tx }
     }
 
+    /// The whole frame for `plain` (length prefix and ciphertext), not sent.
+    pub(super) fn seal(&mut self, plain: &[u8]) -> Vec<u8> {
+        encode_frame(&self.tx.next(plain)).unwrap()
+    }
+
     pub(super) async fn send(&mut self, plain: &[u8]) {
-        let frame = encode_frame(&self.tx.next(plain)).unwrap();
+        let frame = self.seal(plain);
         self.raw.write_all(&frame).await.unwrap();
     }
 

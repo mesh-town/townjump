@@ -1,7 +1,7 @@
 //! Keepalive (empty frame) and idle-timeout timers of `SecretStream`, served from the read path.
 //!
-//! The timers are polled by `poll_read`/`read()` only: a stream nobody reads from sends no keepalive.
-//! `into_split` halves get no timers.
+//! The timers are polled by `poll_read`/`read()` of the whole stream and by `read()` of the reading
+//! half after `into_split`: a stream nobody reads from sends no keepalive.
 // JS: @hyperswarm/secret-stream/index.js
 
 use std::future::Future;

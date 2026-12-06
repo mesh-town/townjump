@@ -7,7 +7,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::error::SecretStreamError;
 use super::frame::IDHEADERBYTES;
-use super::session::{SecretStream, frame_error};
+use super::message::frame_error;
+use super::session::SecretStream;
 use crate::secretstream::{self, HEADERBYTES, KEYBYTES};
 
 /// What `from_session` still owes the peer's ID header: identity to expect and the receive key.

@@ -6,9 +6,11 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 
-use super::SecretStream;
+use super::{SecretStream, SecretStreamError};
 use crate::noise;
-use crate::secret_stream::test_support::{TestIo, session_pair_held_flush};
+use crate::secret_stream::frame::MAX_MESSAGE_LEN;
+use crate::secret_stream::test_support::{TestIo, session_pair, session_pair_held_flush};
+use crate::secretstream::ABYTES;
 
 #[tokio::test]
 async fn handshake_and_exchange() {
@@ -230,4 +232,20 @@ async fn handshake_does_not_flush_the_header() {
     b.expect("responder handshake failed");
     assert_eq!(a_probe.flushes.load(SeqCst), 2);
     assert_eq!(b_probe.flushes.load(SeqCst), 1);
+}
+
+/// A message whose frame body would not fit the 3-byte length prefix is refused before the transport.
+#[tokio::test(start_paused = true)]
+async fn write_over_the_frame_limit_is_too_large() {
+    let ((mut a, probe), (_b, _)) = session_pair(8192).await;
+    let writes = probe.writes.load(SeqCst);
+    let err = a
+        .write(&vec![0; MAX_MESSAGE_LEN - ABYTES + 1])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, SecretStreamError::MessageTooLarge { len } if len == MAX_MESSAGE_LEN + 1),
+        "{err:?}"
+    );
+    assert_eq!(probe.writes.load(SeqCst), writes);
 }
