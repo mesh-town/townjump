@@ -48,6 +48,7 @@ async fn dial(port: u16, key: &KeyPair, addr: SocketAddrV4) {
 async fn lan_answers_only_once_the_server_accepts_handshakes() {
     let _lan = LAN.lock().await;
     let port = group_port();
+    // A dead bootstrap keeps `listen` busy for seconds: that is the window this test watches, so it must stay open.
     let dht = node(&closed_factory(), setup(port, ProbeStart::Now)).await;
     let (server, _incoming) = dht.create_server(ServerOpts::default()).expect("server");
     let key = key_pair(SEED);
@@ -77,7 +78,7 @@ async fn lan_answers_only_once_the_server_accepts_handshakes() {
 async fn close_stops_lan_answers() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let (dht, server, _incoming, key) = serving(port, &closed_factory()).await;
+    let (dht, server, _incoming, key) = serving(port, &empty_factory()).await;
     assert!(ask_some(port, &key).await.is_some());
     server.close().await.expect("close");
     assert_eq!(ask(port, &key).await, None);
@@ -88,7 +89,7 @@ async fn close_stops_lan_answers() {
 async fn suspended_node_does_not_answer_on_the_lan() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let (dht, _server, _incoming, key) = serving(port, &closed_factory()).await;
+    let (dht, _server, _incoming, key) = serving(port, &empty_factory()).await;
     dht.suspend().await.expect("suspend");
     assert_eq!(ask(port, &key).await, None, "a suspended node answered");
     dht.resume().await.expect("resume");
@@ -103,7 +104,7 @@ async fn suspended_node_does_not_answer_on_the_lan() {
 async fn destroyed_node_stops_answering() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let (dht, _server, _incoming, key) = serving(port, &closed_factory()).await;
+    let (dht, _server, _incoming, key) = serving(port, &empty_factory()).await;
     assert!(ask_some(port, &key).await.is_some());
     dht.destroy().await.expect("destroy");
     assert_eq!(ask(port, &key).await, None);
@@ -216,7 +217,7 @@ async fn resume_walks_the_interfaces_again() {
     let shared = list.clone();
     let mut lan = setup(group_port(), ProbeStart::Now);
     lan.interfaces = townjump_lan::InterfaceSource::new(move || shared.lock().unwrap().clone());
-    let dht = node(&closed_factory(), lan).await;
+    let dht = node(&empty_factory(), lan).await;
     let target = peeroxide_dht::crypto::hash(&key_pair(SEED).public_key);
     dht.node.lan.register(target, 1);
     assert!(dht.node.lan.joined().is_empty());
@@ -231,7 +232,7 @@ async fn resume_walks_the_interfaces_again() {
 async fn a_responder_started_while_suspended_is_silent_until_resume() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let dht = node(&closed_factory(), setup(port, ProbeStart::Now)).await;
+    let dht = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
     let key = key_pair(SEED);
     dht.suspend().await.expect("suspend");
     let target = peeroxide_dht::crypto::hash(&key.public_key);
@@ -249,7 +250,7 @@ async fn a_responder_started_while_suspended_is_silent_until_resume() {
 async fn a_registration_after_resume_is_not_paused() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let dht = node(&closed_factory(), setup(port, ProbeStart::Now)).await;
+    let dht = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
     let key = key_pair(SEED);
     let key2 = key_pair(SEED + 1);
     // No responder exists yet: the resume must still clear the pause flag.

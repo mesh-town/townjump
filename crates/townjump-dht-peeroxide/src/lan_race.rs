@@ -10,6 +10,7 @@ use tokio::sync::Notify;
 use tokio::time::{Instant, sleep};
 use townjump_dht::DhtError;
 
+// Test seam; production uses `Now`.
 /// When the LAN probe of a `connect` starts. The rest of the race does not depend on the choice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]

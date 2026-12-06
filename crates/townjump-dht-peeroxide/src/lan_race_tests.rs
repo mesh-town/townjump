@@ -67,6 +67,14 @@ fn closed_factory() -> PeeroxideFactory {
     }
 }
 
+/// A node with no bootstrap nodes: the DHT path refuses at once instead of waiting for a silent bootstrap.
+fn empty_factory() -> PeeroxideFactory {
+    PeeroxideFactory {
+        bootstrap: Some(vec![]),
+        ..Default::default()
+    }
+}
+
 /// Peerless nodes whose sockets accept the LAN address: a loopback bootstrap would bind them to 127.0.0.1 only.
 fn lan_closed_factory() -> PeeroxideFactory {
     let ip = if_addrs::get_if_addrs()
@@ -235,7 +243,7 @@ async fn falls_back_to_the_dht_when_the_lan_reply_points_to_nobody() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fails_with_peer_not_found_when_both_paths_fail() {
     let _lan = LAN.lock().await;
-    let client = node(&closed_factory(), setup(group_port(), ProbeStart::Quiet)).await;
+    let client = node(&empty_factory(), setup(group_port(), ProbeStart::Quiet)).await;
     let failed = within(WAIT, "connect", client.connect([7; 32], Default::default())).await;
     assert!(
         matches!(failed, Err(DhtError::PeerNotFound)),
@@ -267,7 +275,7 @@ async fn discovery_off_sends_no_probe() {
     while sniffer.recv(&mut buf).is_ok() {}
     let off = PeeroxideFactory {
         lan_discovery: false,
-        ..closed_factory()
+        ..empty_factory()
     };
     let client = node(&off, setup(port, ProbeStart::Now)).await;
     let failed = within(WAIT, "connect", client.connect([8; 32], Default::default())).await;

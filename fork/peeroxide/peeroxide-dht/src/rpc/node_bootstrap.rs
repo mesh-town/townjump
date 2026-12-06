@@ -9,23 +9,31 @@ use tokio::sync::mpsc;
 
 use crate::query::{Query, parse_bootstrap_str, resolve_bootstrap_nodes};
 
+use super::bootstrap_names::BootstrapNames;
 use super::node::DhtNode;
 
 /// Result of one name-resolution round: each raw bootstrap string with its `ip:port` form, if it resolved.
 pub(super) type ResolvedBootstrap = Vec<(String, Option<String>)>;
 
-/// Splits `raw` into resolved `ip:port` strings and the strings that did not resolve (kept for a retry).
+/// Splits `raw` into resolved `ip:port` strings, the strings that did not resolve (kept for a retry)
+/// and the host names that did resolve (kept to be resolved again later).
 /// Strings without a valid port can never resolve and are dropped.
-pub(super) async fn split_bootstrap(raw: &[String]) -> (Vec<String>, Vec<String>) {
+pub(super) async fn split_bootstrap(raw: &[String]) -> (Vec<String>, Vec<String>, BootstrapNames) {
     let (mut resolved, mut unresolved) = (Vec::new(), Vec::new());
+    let mut names = BootstrapNames::default();
     for (s, found) in resolve_each(raw).await {
         match found {
-            Some(addr) => resolved.push(addr),
+            Some(addr) => {
+                if s != addr {
+                    names.record(&s, &addr);
+                }
+                resolved.push(addr)
+            }
             None if parse_bootstrap_str(&s).is_some() => unresolved.push(s),
             None => {}
         }
     }
-    (resolved, unresolved)
+    (resolved, unresolved, names)
 }
 
 /// Upper bound for resolving ONE name; a hung `getaddrinfo` must not pin `bootstrap_resolving` forever.
@@ -80,35 +88,59 @@ impl DhtNode {
         self.retry_unresolved_bootstrap();
     }
 
+    /// Unresolved names and resolved ones older than `RERESOLVE_INTERVAL` are resolved in the background.
     /// At most one resolution runs at a time; the actor loop never waits for DNS.
     fn retry_unresolved_bootstrap(&mut self) {
-        if self.bootstrap_unresolved.is_empty() || self.bootstrap_resolving {
+        if self.bootstrap_resolving {
+            return;
+        }
+        let mut raw = self.bootstrap_unresolved.clone();
+        raw.extend(self.bootstrap_names.due());
+        if raw.is_empty() {
             return;
         }
         self.bootstrap_resolving = true;
-        let raw = self.bootstrap_unresolved.clone();
         let tx: mpsc::UnboundedSender<ResolvedBootstrap> = self.bootstrap_resolved_tx.clone();
         crate::spawn_unit::spawn_unit(async move {
             let _ = tx.send(resolve_each(&raw).await);
         });
     }
 
-    /// Resolved addresses join `config.bootstrap`; if the table is empty the node asks them right away.
+    /// Resolved addresses join `config.bootstrap` (a changed address replaces the old one); a failed
+    /// resolution of a known name keeps its old address. An empty table asks a new address right away.
     pub(super) fn handle_bootstrap_resolved(&mut self, done: ResolvedBootstrap) {
         self.bootstrap_resolving = false;
         let mut any = false;
         for (raw, found) in done {
             let Some(addr) = found else { continue };
             self.bootstrap_unresolved.retain(|s| *s != raw);
-            if !self.config.bootstrap.contains(&addr) {
-                self.config.bootstrap.push(addr);
-            }
-            any = true;
+            any |= self.apply_resolved(&raw, addr);
         }
         let empty = self.table.lock().map(|t| t.is_empty()).unwrap_or(false);
         if any && empty && self.bootstrapped && !self.is_suspended() {
             self.run_refresh();
         }
+    }
+}
+
+impl DhtNode {
+    /// Stores one resolved name; true when its address is new.
+    fn apply_resolved(&mut self, raw: &str, addr: String) -> bool {
+        let old = if raw == addr {
+            None
+        } else {
+            self.bootstrap_names.record(raw, &addr)
+        };
+        if old.as_deref() == Some(addr.as_str()) {
+            return false;
+        }
+        if let Some(old) = old {
+            self.config.bootstrap.retain(|s| *s != old);
+        }
+        if !self.config.bootstrap.contains(&addr) {
+            self.config.bootstrap.push(addr);
+        }
+        true
     }
 }
 
@@ -119,3 +151,7 @@ mod tests;
 #[cfg(test)]
 #[path = "node_bootstrap_resolve_tests.rs"]
 mod resolve_tests;
+
+#[cfg(test)]
+#[path = "node_bootstrap_rerun_tests.rs"]
+mod rerun_tests;

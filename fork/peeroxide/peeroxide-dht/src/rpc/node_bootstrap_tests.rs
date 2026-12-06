@@ -13,13 +13,13 @@ use crate::routing_table::{K, Node};
 const HOST: &str = "127.0.0.1";
 const BOOT_PORT: u16 = 9100;
 
-struct Rig {
-    node: DhtNode,
+pub(super) struct Rig {
+    pub(super) node: DhtNode,
     _handle: DhtHandle,
     _rt: UdxRuntime,
 }
 
-async fn rig(bootstrap: &[&str]) -> Rig {
+pub(super) async fn rig(bootstrap: &[&str]) -> Rig {
     let rt = UdxRuntime::new().expect("runtime");
     let config = DhtConfig {
         bootstrap: bootstrap.iter().map(|s| s.to_string()).collect(),
@@ -34,7 +34,7 @@ async fn rig(bootstrap: &[&str]) -> Rig {
     }
 }
 
-fn boot_addr() -> String {
+pub(super) fn boot_addr() -> String {
     format!("{HOST}:{BOOT_PORT}")
 }
 
@@ -51,14 +51,14 @@ fn table_node(port: u16) -> Node {
     }
 }
 
-fn fill_table(node: &DhtNode, ports: std::ops::Range<u16>) {
+pub(super) fn fill_table(node: &DhtNode, ports: std::ops::Range<u16>) {
     let mut table = node.table.lock().expect("table");
     for port in ports {
         table.add(table_node(port));
     }
 }
 
-fn user_query(node: &mut DhtNode) {
+pub(super) fn user_query(node: &mut DhtNode) {
     let (tx, _rx) = oneshot::channel();
     node.start_query([7u8; 32], true, 2, None, false, None, None, None, tx);
 }
@@ -114,7 +114,7 @@ async fn bootstrap_already_in_table_is_asked_once() {
     assert_eq!(r.node.tid_to_query.len(), 1);
 }
 
-const UNRESOLVED: &str = "bootstrap.invalid:9100";
+pub(super) const UNRESOLVED: &str = "bootstrap.invalid:9100";
 
 #[tokio::test(start_paused = true)]
 async fn unresolved_bootstrap_is_kept_and_resolved_on_top_up() {
