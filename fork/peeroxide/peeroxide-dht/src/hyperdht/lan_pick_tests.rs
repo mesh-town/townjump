@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use super::{pick_direct_address, pick_lan_addr};
+use super::{is_lan_host, is_public_host, pick_direct_address, pick_lan_addr};
 use crate::messages::Ipv4Peer;
 
 fn peer(h: &str) -> Ipv4Peer {
@@ -137,4 +137,100 @@ fn server_as_holder_keeps_the_lan_address() {
         pick_direct_address(false, true, &[], &server, &nets),
         server
     );
+}
+
+#[test]
+fn octet_match_beats_the_first_tailnet_address() {
+    let server = peer("198.51.100.9");
+    let adv = [peer("100.90.1.2"), peer("192.168.64.3")];
+    let nets = [net("192.168.1.10", 24)];
+    assert_eq!(
+        pick_direct_address(false, true, &adv, &server, &nets),
+        peer("192.168.64.3")
+    );
+}
+
+#[test]
+fn no_octet_match_keeps_the_advertised_order() {
+    let server = peer("198.51.100.9");
+    let adv = [peer("100.90.1.2"), peer("10.0.0.5")];
+    let nets = [net("192.168.1.10", 24)];
+    assert_eq!(
+        pick_direct_address(false, true, &adv, &server, &nets),
+        peer("100.90.1.2")
+    );
+}
+
+#[test]
+fn own_subnet_still_wins_over_an_octet_match() {
+    let server = peer("198.51.100.9");
+    let adv = [peer("10.1.9.9"), peer("10.1.2.77")];
+    let nets = [net("10.1.2.3", 16)];
+    assert_eq!(
+        pick_direct_address(false, true, &adv, &server, &nets),
+        peer("10.1.9.9")
+    );
+}
+
+#[test]
+fn own_bridge_address_is_not_an_octet_match() {
+    let server = peer("198.51.100.9");
+    let adv = [peer("100.90.1.2"), peer("172.17.0.1")];
+    let nets = [net("192.168.1.10", 24), net("172.17.0.1", 16)];
+    assert_eq!(
+        pick_direct_address(false, true, &adv, &server, &nets),
+        peer("100.90.1.2")
+    );
+}
+
+#[test]
+fn tun_address_is_not_public() {
+    let server = peer("203.0.113.9");
+    let adv = [peer("198.18.0.1"), peer("8.8.8.8")];
+    assert_eq!(
+        pick_direct_address(false, false, &adv, &server, &[]),
+        peer("8.8.8.8")
+    );
+}
+
+#[test]
+fn host_classes_follow_the_js_bogon_lists() {
+    for h in [
+        "10.1.1.1",
+        "100.64.0.1",
+        "100.127.1.1",
+        "127.0.0.1",
+        "169.254.1.1",
+        "172.16.0.1",
+        "172.31.9.9",
+        "192.168.0.1",
+    ] {
+        assert!(is_lan_host(h) && !is_public_host(h), "{h}");
+    }
+    for h in [
+        "0.0.0.0",
+        "192.0.0.1",
+        "192.0.2.5",
+        "198.18.0.1",
+        "198.19.9.9",
+        "198.51.100.1",
+        "203.0.113.1",
+        "224.0.0.1",
+        "240.0.0.1",
+        "255.255.255.255",
+    ] {
+        assert!(!is_lan_host(h) && !is_public_host(h), "{h}");
+    }
+    for h in [
+        "8.8.8.8",
+        "100.63.0.1",
+        "100.128.0.1",
+        "172.32.0.1",
+        "198.20.0.1",
+    ] {
+        assert!(!is_lan_host(h) && is_public_host(h), "{h}");
+    }
+    for h in ["not-an-ip", "::1", ""] {
+        assert!(!is_lan_host(h) && !is_public_host(h), "{h}");
+    }
 }

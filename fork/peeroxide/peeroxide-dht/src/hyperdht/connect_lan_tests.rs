@@ -62,6 +62,30 @@ mod lan_candidates_fn {
     }
 
     #[test]
+    fn reserved_addresses_are_never_lan_candidates() {
+        let adv = peers(&[
+            "192.0.2.5",
+            "198.18.0.1",
+            "224.0.0.1",
+            "0.0.0.0",
+            "10.0.0.5",
+        ]);
+        // when
+        let got = lan_candidates(&adv, &[]);
+        // then
+        assert_eq!(got, peers(&["10.0.0.5"]));
+    }
+
+    #[test]
+    fn octet_match_beats_the_first_tailnet_address() {
+        let adv = peers(&["100.90.1.2", "192.168.64.3"]);
+        // when
+        let got = lan_candidates(&adv, &[net("192.168.1.10", 24)]);
+        // then
+        assert_eq!(got, peers(&["192.168.64.3", "100.90.1.2"]));
+    }
+
+    #[test]
     fn empty_advertisement_gives_nothing() {
         let got = lan_candidates(&[], &[net("192.168.1.10", 24)]);
         assert!(got.is_empty());

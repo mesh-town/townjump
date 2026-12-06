@@ -13,11 +13,10 @@ use crate::messages::Ipv4Peer;
 
 use super::config::ConnectOpts;
 use super::connect_fast_open::punched_result;
-use super::connect_finish::is_addr_private;
 use super::connect_relayed::PunchCtx;
 use super::connection::ConnectResult;
 use super::handle::HyperDhtHandle;
-use super::lan_pick::{local_v4_nets, pick_lan_addr};
+use super::lan_pick::{is_lan_host, local_v4_nets, pick_lan_addr, pick_matched_addr};
 use super::lan_probe::LanProbes;
 use super::relay::HolepunchFilter;
 use super::types::HyperDhtError;
@@ -42,14 +41,19 @@ impl std::fmt::Debug for LanRewrite {
     }
 }
 
-/// The advertised private addresses: the one on one of our own subnets first, then the rest in
-/// advertised order. Public addresses are never candidates.
+/// The advertised LAN addresses (JS `isPrivate`; reserved and public ones never): the one on one of
+/// our own subnets first, then the `matchAddress` pick, then the rest in advertised order.
 pub(super) fn lan_candidates(
     advertised: &[Ipv4Peer],
     local_nets: &[(Ipv4Addr, u8)],
 ) -> Vec<Ipv4Peer> {
     let mut out: Vec<Ipv4Peer> = pick_lan_addr(advertised, local_nets).into_iter().collect();
-    for peer in advertised.iter().filter(|a| is_addr_private(&a.host)) {
+    if let Some(peer) = pick_matched_addr(advertised, local_nets) {
+        if !out.contains(&peer) {
+            out.push(peer);
+        }
+    }
+    for peer in advertised.iter().filter(|a| is_lan_host(&a.host)) {
         if !out.contains(peer) {
             out.push(peer.clone());
         }
