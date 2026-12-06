@@ -4,9 +4,10 @@
 //! hands it to the transport in a single write; whatever the transport did not
 //! take stays in `IoState::tx` and is sent by the next `poll_*` call.
 //!
-//! Do not mix `read()`/`write()` with `AsyncRead`/`AsyncWrite` on one stream,
-//! and do not call `into_split` after a partial `poll_*`: the buffers of
-//! `IoState` are not carried over to the halves.
+//! Do not mix `read()`/`write()` with `AsyncRead`/`AsyncWrite` on one stream: `read()` does not
+//! return the plaintext `poll_read` has decrypted and the caller has not taken yet (`IoState::plain`).
+//! The frame buffers (`rx_head`, `rx_body`, `tx`) are shared by every way into the stream, and the
+//! split halves take them along: a half-read or half-written frame carries on through the halves.
 // JS: @hyperswarm/secret-stream/index.js
 
 use std::io;
@@ -207,7 +208,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncRead for SecretStream<T> {
 }
 
 impl<T> SecretStream<T> {
-    fn remember_writer(&mut self, cx: &Context<'_>) {
+    pub(super) fn remember_writer(&mut self, cx: &Context<'_>) {
         if !self
             .writer_waker
             .as_ref()

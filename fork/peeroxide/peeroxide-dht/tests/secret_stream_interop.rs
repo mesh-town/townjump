@@ -111,3 +111,31 @@ async fn rust_idle_keepalive_outlives_node_timeout() {
     assert_eq!(ss.read().await.unwrap().expect("alive"), b"alive");
     assert!(ss.read().await.unwrap().is_none(), "expected EOF");
 }
+
+/// Same as above through `into_split`: the keepalive of the halves keeps the JS peer alive, and the
+/// reading half survives the cancelled `read` that bounds the idle time.
+#[tokio::test]
+async fn rust_split_idle_keepalive_outlives_node_timeout() {
+    let server = NodeServer::spawn_script("secret-stream-idle-server.js");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let tcp = tokio::net::TcpStream::connect(format!("127.0.0.1:{}", server.port))
+        .await
+        .expect("TCP connect failed");
+    let ss = SecretStream::new(true, tcp, noise::generate_keypair())
+        .await
+        .expect("SecretStream handshake failed");
+    let (mut rd, mut wr) = ss.into_split();
+
+    wr.write(b"ping").await.unwrap();
+    assert_eq!(rd.read().await.unwrap().expect("pong"), b"pong");
+
+    let idle = tokio::time::timeout(Duration::from_secs(12), rd.read()).await;
+    assert!(
+        idle.is_err(),
+        "JS peer sent or closed during idle: {idle:?}"
+    );
+
+    wr.write(b"still here").await.unwrap();
+    assert_eq!(rd.read().await.unwrap().expect("alive"), b"alive");
+    assert!(rd.read().await.unwrap().is_none(), "expected EOF");
+}

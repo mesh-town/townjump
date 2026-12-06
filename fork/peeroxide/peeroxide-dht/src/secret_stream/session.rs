@@ -1,17 +1,16 @@
 //! `SecretStream`: Noise XX handshake, ID header exchange and framed read/write.
 // JS: @hyperswarm/secret-stream/index.js
 
-use std::task::{Context, Poll, ready};
-
 use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::debug;
 
 use super::error::SecretStreamError;
 use super::frame::{IDHEADERBYTES, read_frame, stream_id, write_frame, write_frame_unflushed};
 use super::io::IoState;
+use super::peer_header::PendingHeader;
 use super::timers::Timers;
 use crate::noise::{self, Keypair};
-use crate::secretstream::{self, ABYTES, HEADERBYTES, KEYBYTES};
+use crate::secretstream::{self, HEADERBYTES, KEYBYTES};
 
 /// An encrypted bidirectional stream.
 ///
@@ -166,10 +165,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
 
         // The peer's header is read at the first read, not here: like JS `es.open`, the
         // stream is usable (and its socket can be held) right after our own header is sent.
-        let pending_header = PendingHeader {
-            expected_id: stream_id(&handshake_hash, !is_initiator),
-            rx,
-        };
+        let pending_header = PendingHeader::new(stream_id(&handshake_hash, !is_initiator), rx);
 
         debug!(is_initiator, "secret stream established (from session)");
 
@@ -188,22 +184,21 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     }
 
     /// Encrypt and send `data` as a single framed message.
+    ///
+    /// The frame is built in two steps: queued (a frame an earlier cancelled call left half-sent
+    /// goes out first), then handed to the transport and flushed. Dropping the future never tears
+    /// a frame: before the first step finishes nothing is sent; after it the whole frame stays
+    /// queued and goes out with the next `write`, `shutdown` or keepalive. So a caller that
+    /// cancels a `write` cannot tell whether the data was sent, as with `write_all`.
+    /// A `write` that returned has handed its frame to the transport and flushed it.
     pub async fn write(&mut self, data: &[u8]) -> Result<(), SecretStreamError> {
-        // A frame left half-written by `AsyncWrite::poll_write` goes out first.
-        std::future::poll_fn(|cx| self.poll_drain_tx(cx)).await?;
-        let encrypted = self.encrypt.next(data);
-        // encrypted = [enc_tag(1)][ciphertext][mac(16)] = data.len() + ABYTES bytes
-        debug_assert_eq!(encrypted.len(), data.len() + ABYTES);
-        self.timers.tx_sent();
-        write_frame(&mut self.raw, &encrypted).await
+        std::future::poll_fn(|cx| self.poll_queue(cx, data)).await?;
+        std::future::poll_fn(|cx| self.poll_send(cx)).await
     }
 
     /// Gracefully close the write half, sending a FIN to the remote peer.
     pub async fn shutdown(&mut self) -> Result<(), SecretStreamError> {
-        use tokio::io::AsyncWriteExt;
-        self.timers.stop_keep_alive();
-        std::future::poll_fn(|cx| self.poll_drain_tx(cx)).await?;
-        self.raw.shutdown().await.map_err(SecretStreamError::Io)
+        std::future::poll_fn(|cx| self.poll_end(cx)).await
     }
 
     /// Read and decrypt the next framed message.
@@ -214,34 +209,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     /// finished by the next call. Serves the keepalive and idle-timeout timers
     /// (`TimedOut` arrives as [`SecretStreamError::Io`]).
     pub async fn read(&mut self) -> Result<Option<Vec<u8>>, SecretStreamError> {
-        std::future::poll_fn(|cx| self.poll_peer_header(cx)).await?;
-        loop {
-            let frame = std::future::poll_fn(|cx| self.poll_frame_timed(cx))
-                .await
-                .map_err(frame_error)?;
-            let Some(frame) = frame else {
-                return Ok(None);
-            };
-            let plaintext = self.decrypt_frame(&frame)?;
-            // Drop empty keepalive messages (match Node.js behavior).
-            if !plaintext.is_empty() {
-                return Ok(Some(plaintext));
-            }
-        }
-    }
-
-    fn decrypt_frame(&mut self, frame: &[u8]) -> Result<Vec<u8>, SecretStreamError> {
-        if frame.len() < ABYTES {
-            return Err(SecretStreamError::Decrypt(
-                secretstream::SecretstreamError::CiphertextTooShort,
-            ));
-        }
-        let decrypt = self
-            .decrypt
-            .as_mut()
-            .ok_or(SecretStreamError::HandshakeIncomplete)?;
-        let (plaintext, _tag) = decrypt.next(frame)?;
-        Ok(plaintext)
+        std::future::poll_fn(|cx| self.poll_message(cx)).await
     }
 
     /// Remote peer's static Ed25519 public key.
@@ -268,64 +236,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     pub fn into_inner(self) -> T {
         self.raw
     }
-}
-
-/// What `from_session` still owes the peer's ID header: identity to expect and the receive key.
-pub(super) struct PendingHeader {
-    expected_id: [u8; 32],
-    rx: [u8; KEYBYTES],
-}
-
-impl PendingHeader {
-    /// Check the peer's ID message and start the decryptor from its secretstream header.
-    pub(super) fn accept(&self, msg: &[u8]) -> Result<secretstream::Pull, SecretStreamError> {
-        if msg.len() != IDHEADERBYTES {
-            return Err(SecretStreamError::InvalidIdHeader {
-                expected: IDHEADERBYTES,
-                got: msg.len(),
-            });
-        }
-        if msg[..32] != self.expected_id {
-            return Err(SecretStreamError::StreamIdMismatch);
-        }
-        let header: [u8; HEADERBYTES] = msg[32..56]
-            .try_into()
-            // SAFETY: msg.len() == IDHEADERBYTES (56) verified above; [32..56] is 24 bytes == HEADERBYTES.
-            .expect("slice length verified above");
-        Ok(secretstream::Pull::new(&self.rx, &header))
-    }
-}
-
-impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
-    /// Read the peer's ID header if `from_session` has not yet; resumable and cancel-safe.
-    /// A bad header fails here (first read) and stays pending.
-    pub(super) fn poll_peer_header(
-        &mut self,
-        cx: &mut Context<'_>,
-    ) -> Poll<Result<(), SecretStreamError>> {
-        if self.pending_header.is_none() {
-            return Poll::Ready(Ok(()));
-        }
-        let msg = ready!(self.poll_frame_timed(cx))
-            .map_err(frame_error)?
-            .ok_or(SecretStreamError::UnexpectedEof)?;
-        let decrypt = self
-            .pending_header
-            .as_ref()
-            .ok_or(SecretStreamError::HandshakeIncomplete)?
-            .accept(&msg)?;
-        self.decrypt = Some(decrypt);
-        self.pending_header = None;
-        Poll::Ready(Ok(()))
-    }
-}
-
-/// EOF inside a frame keeps its handshake-style error; any other transport error stays `Io`.
-fn frame_error(e: std::io::Error) -> SecretStreamError {
-    if e.kind() == std::io::ErrorKind::UnexpectedEof {
-        return SecretStreamError::UnexpectedEof;
-    }
-    SecretStreamError::Io(e)
 }
 
 #[cfg(test)]

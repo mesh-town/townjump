@@ -29,8 +29,14 @@ mod keepalive_tests;
 mod keepalive_waker_tests;
 #[cfg(test)]
 mod lazy_header_tests;
+mod message;
+mod peer_header;
 mod session;
 mod split;
+#[cfg(test)]
+mod split_keepalive_tests;
+#[cfg(test)]
+mod test_peer;
 #[cfg(test)]
 mod test_support;
 mod timers;

@@ -1,4 +1,4 @@
-//! Test doubles: an in-memory transport that counts writes and flushes, can fail reads and can hold
+//! Test doubles: an in-memory transport that counts writes and flushes, can fail reads, panic on writes and can hold
 //! `flush` or `write` pending (an unacknowledged or window-blocked UDX write), and a ready pair of keyed `SecretStream`s over it.
 // JS: @hyperswarm/secret-stream/index.js
 
@@ -19,6 +19,8 @@ pub(super) struct Probe {
     pub writes: AtomicUsize,
     /// While set, every read fails with `ConnectionReset`.
     pub fail_reads: AtomicBool,
+    /// While set, every `poll_write` panics (before it takes any lock of the probe).
+    pub panic_writes: AtomicBool,
     /// Number of `poll_flush` calls (re-polls of a held flush included).
     pub flushes: AtomicUsize,
     hold_flush: AtomicBool,
@@ -107,6 +109,10 @@ impl AsyncWrite for TestIo {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
+        assert!(
+            !self.probe.panic_writes.load(Ordering::SeqCst),
+            "injected transport panic"
+        );
         self.probe.writes.fetch_add(1, Ordering::SeqCst);
         {
             let mut slot = self.probe.write_waker.lock().expect("write waker lock");
