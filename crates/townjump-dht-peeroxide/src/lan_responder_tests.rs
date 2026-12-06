@@ -48,7 +48,8 @@ async fn dial(port: u16, key: &KeyPair, addr: SocketAddrV4) {
 async fn lan_answers_only_once_the_server_accepts_handshakes() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    // A dead bootstrap keeps `listen` busy for seconds: that is the window this test watches, so it must stay open.
+    // A dead bootstrap keeps `listen` busy: that is the window this test watches. The loop asks first and checks
+    // `is_finished` after, so even a `listen` that ends at once still gets one probe in its final moments.
     let dht = node(&closed_factory(), setup(port, ProbeStart::Now)).await;
     let (server, _incoming) = dht.create_server(ServerOpts::default()).expect("server");
     let key = key_pair(SEED);
@@ -58,9 +59,12 @@ async fn lan_answers_only_once_the_server_accepts_handshakes() {
     });
     // Whenever the responder answers while `listen` runs, the address must already accept a handshake.
     within(WAIT, "listen", async {
-        while !listen.is_finished() {
+        loop {
             if let Some(addr) = ask(port, &key).await {
                 dial(port, &key, addr).await;
+            }
+            if listen.is_finished() {
+                break;
             }
         }
     })
