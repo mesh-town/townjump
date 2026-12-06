@@ -150,3 +150,7 @@ mod put_tests;
 #[cfg(test)]
 #[path = "dht_start_tests.rs"]
 mod dht_start_tests;
+
+#[cfg(test)]
+#[path = "dht_fresh_tests.rs"]
+mod dht_fresh_tests;
