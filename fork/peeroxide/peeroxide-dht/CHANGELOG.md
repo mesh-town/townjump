@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `SecretStream::into_split` halves share the stream state: they send keepalive and enforce the idle timeout while the read half waits in `read()`, and a cancelled `read()`/`write()` loses no bytes and never tears a frame. The type parameter of `SecretStreamReadHalf`/`SecretStreamWriteHalf` is now the stream type (was: the transport half).
 - An incoming `PING_NAT` is answered to the sender's host and the port in the request value (was: to the address of the request).
 - `suspend`/`resume` wake-up turns an adaptive persistent node back to ephemeral and restores `firewalled` from the config.
 - `IoEvent::Response` has `server_arrival`: whether the reply reached the server socket.
