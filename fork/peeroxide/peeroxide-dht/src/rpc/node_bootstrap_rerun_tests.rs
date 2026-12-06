@@ -27,6 +27,15 @@ async fn a_resolved_name_is_resolved_again_after_the_interval() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_name_resolved_at_start_is_resolved_again_after_the_interval() {
+    let mut r = rig(&["localhost:9100"]).await;
+    assert_eq!(r.node.config.bootstrap, [boot_addr()]);
+    tokio::time::advance(RERESOLVE_INTERVAL).await;
+    user_query(&mut r.node);
+    assert!(r.node.bootstrap_resolving);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_resolved_name_is_not_resolved_again_inside_the_interval() {
     let mut r = resolved_rig().await;
     tokio::time::advance(RERESOLVE_INTERVAL - Duration::from_secs(1)).await;
