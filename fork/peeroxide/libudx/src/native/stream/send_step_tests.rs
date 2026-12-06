@@ -281,21 +281,3 @@ async fn kick_by_timer_arms_pacing_for_now() {
     // then
     assert_eq!(timers.pacing.deadline(), TokioInstant::now());
 }
-
-// ── choice of kick kind after an ACK ────────────────────────────────────────
-
-#[test]
-fn ack_kick_none_without_kick() {
-    assert_eq!(ack_kick(false, false), AckKick::None);
-    assert_eq!(ack_kick(false, true), AckKick::None);
-}
-
-#[test]
-fn ack_kick_timer_without_ackstep() {
-    assert_eq!(ack_kick(true, false), AckKick::Timer);
-}
-
-#[test]
-fn ack_kick_inline_with_ackstep() {
-    assert_eq!(ack_kick(true, true), AckKick::Inline);
-}

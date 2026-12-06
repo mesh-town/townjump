@@ -256,7 +256,7 @@ mod pace_refill {
     /// Result — the number of packets sent on opening; the allowance left after the closed attempts; how many full
     /// packets the bucket lets through at the first gate after opening (computed on a copy, with no time passing in the loop:
     /// a millisecond change in mid-loop replaces the allowance, and the count of sent ones depends on machine load).
-    fn run(flag: bool) -> (usize, u32, u32) {
+    fn run() -> (usize, u32, u32) {
         let mut inner = stream_inner();
         let len = full_len(&inner) as u32;
         inner.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
@@ -267,7 +267,7 @@ mod pace_refill {
         queue_full(&mut inner, 400);
         for _ in 0..30 {
             inner.congestion.pacing.rewind(STEP);
-            assert!(inner.take_send_batch_with(flag).packets.is_empty());
+            assert!(inner.take_send_batch().packets.is_empty());
         }
         let available = inner.congestion.pacing.available();
         inner.send_rwnd = u32::MAX;
@@ -275,29 +275,19 @@ mod pace_refill {
         let mut probe = inner.congestion.pacing.clone();
         probe.refill(Instant::now());
         let at_open = probe.available() / len;
-        let b = inner.take_send_batch_with(flag);
+        let b = inner.take_send_batch();
         (b.packets.len(), available, at_open)
     }
 
     #[test]
-    fn with_flag_the_stall_does_not_build_a_burst() {
-        let (sent, _, at_open) = run(true);
+    fn the_stall_does_not_build_a_burst() {
+        let (sent, _, at_open) = run();
         assert!(at_open <= 2 * 30, "gate lets through {at_open}");
         assert!(sent <= 2 * 30, "sent {sent}");
     }
 
     #[test]
-    fn without_flag_the_stall_bursts() {
-        let (_, available, at_open) = run(false);
-        assert_eq!(
-            available, 25_000,
-            "a stall without the flag does not refill the bucket"
-        );
-        assert!(at_open >= 300, "gate lets through {at_open}");
-    }
-
-    #[test]
-    fn closed_window_attempt_moves_last_refill_with_flag() {
+    fn closed_window_attempt_moves_last_refill() {
         let mut inner = stream_inner();
         let len = full_len(&inner) as u32;
         inner.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
@@ -306,23 +296,13 @@ mod pace_refill {
         inner.send_rwnd = 0;
         queue_full(&mut inner, 5);
         inner.congestion.pacing.rewind(STEP);
-        inner.take_send_batch_with(true);
+        inner.take_send_batch();
         // 10 intervals refilled; under load one more millisecond may pass between `reset` and the batch
         let available = inner.congestion.pacing.available();
         assert!(
             (10 * 3 * len..=11 * 3 * len).contains(&available),
             "available {available}"
         );
-        // without the flag the allowance stayed the same (25 000)
-        let mut off = stream_inner();
-        off.congestion.pacing.set_debt_mode(false); // these tests state the C allowance (debt off)
-        off.congestion.pacing.set_rate(3 * len);
-        off.congestion.pacing.reset(Instant::now());
-        off.send_rwnd = 0;
-        queue_full(&mut off, 5);
-        off.congestion.pacing.rewind(STEP);
-        off.take_send_batch_with(false);
-        assert_eq!(off.congestion.pacing.available(), 25_000);
     }
 }
 

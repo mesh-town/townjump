@@ -1,7 +1,7 @@
 // JS: libudx/src/udx.c
 //! Branch of `process_incoming` for one received packet: header, firewall gate, relay, ACK/SACK, data, DESTROY.
 
-use super::super::send_step::{AckKick, ack_kick, kick_by_timer, send_step};
+use super::super::send_step::send_step;
 use super::*;
 
 impl ProcessorLoop {
@@ -260,19 +260,15 @@ impl ProcessorLoop {
                 .zp
                 .note_ack_proc(us);
         }
-        match ack_kick(kick_pacing, fix::mode().ackstep) {
-            AckKick::None => {}
-            AckKick::Timer => kick_by_timer(&mut self.timers),
-            AckKick::Inline => {
-                if diag::mode().z {
-                    diag::step_inline();
-                }
-                if send_step(&self.inner, &mut self.timers, self.shutting_down)
-                    .await
-                    .is_break()
-                {
-                    return Err(Done::Stop);
-                }
+        if kick_pacing {
+            if diag::mode().z {
+                diag::step_inline();
+            }
+            if send_step(&self.inner, &mut self.timers, self.shutting_down)
+                .await
+                .is_break()
+            {
+                return Err(Done::Stop);
             }
         }
         // The ACK that clears the last sent packet (our END) ends a processor that is shutting down.

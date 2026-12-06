@@ -100,22 +100,12 @@ async fn ack_opens_closed_window_via_timer() {
     // when: the peer acks all 10
     let ack = wire::ack_packet(5, 0, first_seq.unwrap().wrapping_add(10), DEFAULT_RWND, &[]);
     live.peer.send_to(&ack, live.stream_addr).unwrap();
-    // then: the ACK wakes the sender via the pacing timer — without clock movement the 11th DATA does not go out, with it it does;
-    // under `UDX_FIX=pace,ackstep` the step runs inline after the ACK, and the 11th DATA goes out without clock movement
-    if crate::native::stream::fix::mode().ackstep {
-        let next = spin_recv(&live.peer, SPINS).await;
-        assert!(
-            next.is_some_and(|p| is_data(&p)),
-            "11th DATA went out without a tick"
-        );
-        return;
-    }
+    // then: the step runs inline after the ACK, and the 11th DATA goes out without clock movement
+    let next = spin_recv(&live.peer, SPINS).await;
     assert!(
-        spin_recv(&live.peer, SPINS).await.is_none(),
-        "clock stopped"
+        next.is_some_and(|p| is_data(&p)),
+        "11th DATA went out without a tick"
     );
-    let next = recv_advancing(&live.peer, 200).await;
-    assert!(next.is_some_and(|p| is_data(&p)), "11th DATA went out");
 }
 
 #[tokio::test(start_paused = true)]

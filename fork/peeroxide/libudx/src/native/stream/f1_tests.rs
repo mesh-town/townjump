@@ -1,4 +1,4 @@
-//! F1 (on by default, `UDX_DIAG=nof1` reverts it): leave recovery by the header's cumulative ACK, not by SACK number. We do not touch env.
+//! F1 (always on): leave recovery by the header's cumulative ACK, not by SACK number. We do not touch env.
 use super::test_support::{send_more_at, stream_inner, with_queued, with_sent};
 use super::*;
 use std::time::Duration;
@@ -131,12 +131,9 @@ fn high_seq_wraps_at_u32_max() {
     assert_eq!(inner.congestion.ca_state, CaState::Open);
 }
 
-/// End to end: by default (`parse("")` gives f1) `apply_acks` disables the SACK exit, and a cumulative ACK leaves.
-/// Env is read once, so the default is checked via `parse("")`; the test itself runs without `UDX_DIAG=nof1`.
+/// End to end: `apply_acks` disables the SACK exit, and a cumulative ACK leaves.
 #[test]
 fn default_mode_exits_recovery_only_by_cumulative_ack() {
-    assert!(diag::parse("").f1);
-    assert!(diag::mode().f1, "run the test without UDX_DIAG=nof1");
     let mut inner = stream_inner();
     with_sent(&mut inner, 0, 12);
     inner.on_sack(&[SackRange { start: 5, end: 12 }]);

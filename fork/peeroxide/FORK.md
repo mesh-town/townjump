@@ -44,9 +44,8 @@ as `findAndConnect` does in JS; libudx pacing as a token bucket after the refere
 large files split into directories with unchanged public paths.
 
 libudx also has these additions:
-- Diagnostics. `UDX_DIAG` is a comma-separated list: `z` writes probe lines (`ZX`, `ZE`, `ZS`, `ZC`, `ZP`) to stderr;
-  `f1` changes nothing; `nof1` turns the F1 recovery exit off. `UDX_FIX=legacy` goes back to the timer-based pacer
-  (`pace`, `ackstep` and `rack` are accepted and change nothing). `UdxStats` (`stream.stats()`) is a read-only snapshot of
+- Diagnostics. `UDX_DIAG` is a comma-separated list: `z` writes probe lines (`ZX`, `ZE`, `ZS`, `ZC`, `ZP`) to stderr.
+  The tokens of `UDX_FIX` `pace`, `ackstep`, `rack` and `legacy` are accepted and change nothing. `UdxStats` (`stream.stats()`) is a read-only snapshot of
   the sender state: RTT, RTO, window, in-flight packets, pacing rate. When a stream adapter is dropped, it logs
   `stream read stats` and `stream write stats` at debug level.
 - Send errors. `tx_err` counts datagrams and bytes that went out and that failed, and logs failures with a rate limit; the

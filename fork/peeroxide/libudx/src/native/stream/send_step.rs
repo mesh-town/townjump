@@ -207,36 +207,16 @@ pub(super) async fn send_step(
     }
 }
 
-/// Kick via the pacing timer: the step goes at its nearest firing. By default an ACK is handled inline (`ackstep`),
-/// the timer is used under `UDX_FIX=legacy`; a write on a busy stream goes through the timer the same way.
-/// Stepping on every ACK or write during a bulk transfer causes many more kernel socket drops;
-/// the timer caps the step rate. The inline step with the pacing bucket is the default (absent in legacy).
+/// Kick via the pacing timer: the step goes at its nearest firing. An ACK is handled inline (the step runs at once);
+/// a write on a busy stream goes through the timer.
+/// Stepping on every write during a bulk transfer causes many more kernel socket drops;
+/// the timer caps the step rate.
 pub(super) fn kick_by_timer(timers: &mut LoopTimers) {
     if diag::mode().z {
         timers.by_kick = true;
         timers.kick_at.get_or_insert_with(std::time::Instant::now);
     }
     timers.arm_pacing(Duration::ZERO);
-}
-
-/// How to serve a kick after an ACK packet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum AckKick {
-    /// No kick.
-    None,
-    /// Via the pacing timer (`kick_by_timer`).
-    Timer,
-    /// Send step at once (default; under `UDX_FIX=legacy` via the timer).
-    Inline,
-}
-
-/// Choice of kick kind by the ACK packet processing outcome.
-pub(super) fn ack_kick(kick_pacing: bool, ackstep: bool) -> AckKick {
-    match (kick_pacing, ackstep) {
-        (false, _) => AckKick::None,
-        (true, false) => AckKick::Timer,
-        (true, true) => AckKick::Inline,
-    }
 }
 
 /// Nothing in flight: all sent packets are acked.

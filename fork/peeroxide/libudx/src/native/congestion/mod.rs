@@ -82,7 +82,7 @@ pub(crate) struct CongestionController {
     rtt_min_ms: Option<u32>,
     /// Maximum segment size in bytes.
     mss: u32,
-    /// Leave recovery by SACK number (`seq_ge(max_acked, high_seq)`); the F1 variant (on by default, `UDX_DIAG=nof1` turns it off) replaces it with the cumulative-ACK exit.
+    /// Leave recovery by SACK number (`seq_ge(max_acked, high_seq)`); the F1 variant (always on) replaces it with the cumulative-ACK exit.
     pub(crate) sack_exit: bool,
 }
 

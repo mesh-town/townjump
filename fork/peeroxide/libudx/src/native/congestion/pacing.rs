@@ -16,7 +16,7 @@ pub(crate) struct TokenBucket {
     available: u32,
     last_refill: Option<Instant>,
     rate_bytes_per_ms: u32,
-    /// Debt mode (default; `UDX_FIX=nodebt` or `legacy` turn it off): signed balance (`balance`) instead of `available`.
+    /// Debt mode (default; `UDX_FIX=nodebt` turns it off): signed balance (`balance`) instead of `available`.
     debt_mode: bool,
     balance: i64,
 }

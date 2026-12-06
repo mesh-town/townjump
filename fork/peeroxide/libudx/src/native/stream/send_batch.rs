@@ -16,11 +16,6 @@ pub(super) struct SendBatch {
 impl StreamInner {
     /// Retransmissions first, then new ones — everything the window and pacing allow.
     pub(super) fn take_send_batch(&mut self) -> SendBatch {
-        self.take_send_batch_with(fix::mode().pace)
-    }
-
-    /// `pace` is on by default (`UDX_FIX=legacy` turns it off): the pacer is refilled on every attempt before the window check.
-    pub(super) fn take_send_batch_with(&mut self, pace: bool) -> SendBatch {
         self.debug_check_counters();
         let mut batch = SendBatch {
             packets: Vec::new(),
@@ -34,7 +29,7 @@ impl StreamInner {
             return batch;
         }
         loop {
-            if let Err(delay) = self.send_gate(pace) {
+            if let Err(delay) = self.send_gate() {
                 batch.pacing_delay = delay;
                 break;
             }
@@ -48,7 +43,7 @@ impl StreamInner {
     }
 
     /// Ok — the queue head can be sent; Err(None) — the queue is empty or the window is full; Err(Some(d)) — wait for pacing `d`.
-    fn send_gate(&mut self, pace: bool) -> std::result::Result<(), Option<Duration>> {
+    fn send_gate(&mut self) -> std::result::Result<(), Option<Duration>> {
         let Some(front) = self.send_queue.front() else {
             return Err(None);
         };
@@ -59,9 +54,7 @@ impl StreamInner {
         }
         let packet_len = front.packet.len() as u32;
         // C `stream_may_send` refills the pacer first, at any window (udx.c:632-646).
-        if pace {
-            self.congestion.pacing.refill(Instant::now());
-        }
+        self.congestion.pacing.refill(Instant::now());
         if !self.window_open() {
             return Err(None);
         }

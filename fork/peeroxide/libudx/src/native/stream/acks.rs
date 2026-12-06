@@ -95,13 +95,11 @@ impl StreamInner {
         let zx_before =
             dm.z.then_some((self.congestion.ca_state, self.congestion.cwnd));
         let (completed, mut rate) = self.on_cumulative_ack(ack); // filters out an ack that does not move remote_acked itself
-        if dm.f1 {
-            // as C udx.c:1681: exit on cumulative ack before SACK parsing and before rack_detect_loss
-            self.congestion.sack_exit = false;
-            // an ack that did not move remote_acked (empty 0 or old) does not count as a cumulative ack
-            if self.remote_acked == ack {
-                self.f1_exit_by_cum_ack(ack);
-            }
+        // F1, as C udx.c:1681: exit on cumulative ack before SACK parsing and before rack_detect_loss
+        self.congestion.sack_exit = false;
+        // an ack that did not move remote_acked (empty 0 or old) does not count as a cumulative ack
+        if self.remote_acked == ack {
+            self.f1_exit_by_cum_ack(ack);
         }
         rate.extend(self.on_sack(sacks)); // after on_cumulative_ack: D6 sees the new remote_acked
         let delivered = !rate.is_empty(); // C `delivered > 0`: RTO re-arm (udx.c:1751-1765)

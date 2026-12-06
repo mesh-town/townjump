@@ -1,7 +1,5 @@
-//! Diagnostics and stream switches via env `UDX_DIAG`: comma-separated tokens `z`, `r`, `f1`, `nof1`.
-//! Empty or unset — the Z probe is off, F1 is on (default, as in C). `nof1` turns F1 off
-//! (emergency fallback to leaving recovery by the SACK number); `f1` is allowed and changes nothing;
-//! tokens are read left to right, the last one wins. Z lines go to stderr with the first word
+//! Diagnostics via env `UDX_DIAG`: comma-separated tokens `z`, `r`.
+//! Empty or unset — the probes are off; unknown tokens (`f1`, `nof1` among them) are ignored. Z lines go to stderr with the first word
 //! `ZX`/`ZE`/`ZS`/`ZC`/`ZP`/`ZR` (`ZR` — token `r`), then space-separated `k=v`; `t` is microseconds since UNIX_EPOCH (aligns with pcap).
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,24 +31,15 @@ pub(in crate::native) struct Mode {
     pub(in crate::native) z: bool,
     /// `ZR` lines: the receiver probe.
     pub(in crate::native) r: bool,
-    /// F1: leave recovery by the header's cumulative ACK, not by the SACK number.
-    /// On by default, turned off by the `nof1` token.
-    pub(in crate::native) f1: bool,
 }
 
 /// Parses the `UDX_DIAG` value; unknown tokens are ignored.
 pub(super) fn parse(value: &str) -> Mode {
-    let mut mode = Mode {
-        z: false,
-        r: false,
-        f1: true,
-    };
+    let mut mode = Mode { z: false, r: false };
     for token in value.split(',').map(str::trim) {
         match token {
             "z" => mode.z = true,
             "r" => mode.r = true,
-            "f1" => mode.f1 = true,
-            "nof1" => mode.f1 = false,
             _ => {}
         }
     }
