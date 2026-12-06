@@ -29,7 +29,9 @@ mod over_the_network {
         assert!(a.is_err(), "A has no partner");
         let stats = n.relay.stats();
         assert_eq!(stats.pairings_matched, 0);
-        assert_eq!(stats.sessions_active, 0, "a refused key holds no session");
+        // A's own session is released asynchronously after A gives up, so `sessions_active` races; the count of
+        // accepted sessions does not: only the listed key ever opens one.
+        assert_eq!(stats.sessions_accepted, 1, "a refused key opens no session");
     }
 
     #[tokio::test(flavor = "multi_thread")]
