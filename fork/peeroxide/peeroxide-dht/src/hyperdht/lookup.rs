@@ -87,3 +87,7 @@ impl HyperDhtHandle {
         Ok(self.dht.query(find_peer_params(target)).await?)
     }
 }
+
+#[cfg(test)]
+#[path = "lookup_tests.rs"]
+mod tests;
