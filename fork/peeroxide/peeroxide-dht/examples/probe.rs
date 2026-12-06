@@ -24,10 +24,13 @@
 //! half-closes the stream and reads the echo to the end; `ECHO` carries the
 //! length and the sha256 of what came back.
 
+#[path = "probe_support/args.rs"]
+mod args;
 #[path = "probe_support/relay_opts.rs"]
 mod relay_opts;
 
-use std::collections::{HashMap, HashSet};
+use args::Args;
+
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -45,77 +48,7 @@ use tokio::task::JoinHandle;
 const CHUNK: usize = 64 * 1024;
 const DEFAULT_BYTES: usize = 1 << 20;
 const ECHO_TIMEOUT: Duration = Duration::from_secs(40);
-/// Options that take no value.
-const FLAGS: [&str; 2] = ["firewalled", relay_opts::RELAY_FLAGS[0]];
-/// Options that take a value.
-const VALUES: [&str; 6] = [
-    "bootstrap",
-    "server",
-    "seed",
-    "bytes",
-    "private",
-    "panic-firewall",
-];
-
 type DhtTask = JoinHandle<Result<(), HyperDhtError>>;
-
-/// Parsed command line: the sub-command, `--key value` pairs and bare flags.
-struct Args {
-    cmd: String,
-    values: HashMap<String, String>,
-    flags: HashSet<String>,
-}
-
-impl Args {
-    fn parse(mut argv: impl Iterator<Item = String>) -> Result<Self, String> {
-        let cmd = argv.next().ok_or("usage: probe connect|serve [options]")?;
-        let mut values = HashMap::new();
-        let mut flags = HashSet::new();
-        while let Some(arg) = argv.next() {
-            let name = arg
-                .strip_prefix("--")
-                .ok_or_else(|| format!("unexpected argument {arg}"))?
-                .to_string();
-            if FLAGS.contains(&name.as_str()) {
-                flags.insert(name);
-                continue;
-            }
-            if !VALUES.contains(&name.as_str())
-                && !relay_opts::RELAY_VALUES.contains(&name.as_str())
-            {
-                return Err(format!("unknown option --{name}"));
-            }
-            let value = argv
-                .next()
-                .ok_or_else(|| format!("--{name} needs a value"))?;
-            values.insert(name, value);
-        }
-        Ok(Self { cmd, values, flags })
-    }
-
-    fn get(&self, name: &str) -> Option<&str> {
-        self.values.get(name).map(String::as_str)
-    }
-
-    fn required(&self, name: &str) -> Result<&str, String> {
-        self.get(name)
-            .ok_or_else(|| format!("--{name} is required"))
-    }
-
-    fn flag(&self, name: &str) -> bool {
-        self.flags.contains(name)
-    }
-}
-
-impl relay_opts::RelayArgs for Args {
-    fn value(&self, name: &str) -> Option<&str> {
-        self.get(name)
-    }
-
-    fn has(&self, name: &str) -> bool {
-        self.flag(name)
-    }
-}
 
 fn parse_hex32(name: &str, text: &str) -> Result<[u8; 32], String> {
     let bytes = hex::decode(text).map_err(|e| format!("--{name}: {e}"))?;

@@ -17,6 +17,7 @@ use std::net::SocketAddr;
 use libudx::{Datagram, UdxRuntime, UdxSocket};
 use tokio::sync::{mpsc, oneshot};
 
+#[cfg(test)]
 use crate::messages::{Command, Message};
 use crate::rpc::DhtHandle;
 
@@ -24,6 +25,9 @@ use crate::rpc::DhtHandle;
 mod requests;
 use requests::spawn_request_forwarder;
 pub(crate) use requests::{DHT_REQUEST_QUEUE, DhtRequestSeen};
+#[path = "socket_pool_classify.rs"]
+mod classify;
+pub(crate) use classify::{InboundClass, classify_inbound};
 
 const HOLEPUNCH_MSG: &[u8] = &[0];
 const HOLEPUNCH_TTL: u32 = 5;
@@ -248,36 +252,6 @@ impl SocketRef {
 
 pub fn random_port() -> u16 {
     1000 + (rand::random::<f64>() * 64536.0) as u16
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum InboundClass {
-    Holepunch,
-    UdxFrame,
-    DhtResponse,
-    DhtRequest,
-    Drop,
-}
-
-/// Classify an inbound datagram on a holepunch socket. UDX frames are
-/// libudx's responsibility (demuxed before they reach this lane) so they
-/// are dropped defensively; `decode_message` parses the rest. Responses go
-/// to the reply lane, internal PING requests to the request lane, and
-/// everything else is dropped.
-pub(crate) fn classify_inbound(buf: &[u8]) -> InboundClass {
-    if buf.len() <= 1 {
-        return InboundClass::Holepunch;
-    }
-    if buf.len() >= 20 && buf[0] == 0xFF {
-        return InboundClass::UdxFrame;
-    }
-    match crate::messages::decode_message(buf) {
-        Ok(Message::Response(_)) => InboundClass::DhtResponse,
-        Ok(Message::Request(r)) if r.internal && r.command == Command::Ping as u64 => {
-            InboundClass::DhtRequest
-        }
-        _ => InboundClass::Drop,
-    }
 }
 
 /// Map a raw `firewall` value into the punch-strategy bucket the Holepuncher
