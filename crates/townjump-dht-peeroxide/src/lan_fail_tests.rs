@@ -40,7 +40,7 @@ async fn lan_path_after_destroy_sends_no_probe() {
     let _lan = LAN.lock().await;
     let port = group_port();
     let sniffer = sniffer(port);
-    let dht = node(&lan_closed_factory(), setup(port, ProbeStart::Now)).await;
+    let dht = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
     dht.destroy().await.expect("destroy");
     let found = lan_path(&dht.node, [8; 32], &Notify::new()).await;
     assert!(found.is_none());

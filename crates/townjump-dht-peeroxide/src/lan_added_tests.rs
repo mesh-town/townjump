@@ -80,7 +80,7 @@ async fn race_returns_the_dht_error_when_the_lan_gives_up_first() {
 async fn destroyed_node_ignores_late_lan_registrations() {
     let _lan = LAN.lock().await;
     let port = group_port();
-    let (dht, _server, _incoming, _key) = serving(port, &closed_factory()).await;
+    let (dht, _server, _incoming, _key) = serving(port, &empty_factory()).await;
     let (k2, k3) = (key_pair(SEED + 1), key_pair(SEED + 2));
     dht.node.lan.register(target(&k2), 4242);
     assert_eq!(ask_some(port, &k2).await.map(|a| a.port()), Some(4242));
