@@ -25,6 +25,7 @@ mod connect_lan;
 mod connect_payload;
 mod connect_race;
 mod connect_relayed;
+mod connect_retry;
 mod connect_route;
 mod connect_trace;
 mod connection;
