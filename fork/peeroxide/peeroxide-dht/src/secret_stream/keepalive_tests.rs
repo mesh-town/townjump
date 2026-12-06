@@ -1,28 +1,23 @@
 // Tests for the keepalive and idle timeout of SecretStream (timers.rs) on a paused clock.
-// The peer is a raw duplex end: it builds and reads frames byte by byte, with the keys of the
-// JS probe (tests/node/secret-stream-keepalive.js): K1 = 0x11 x 32 (stream -> peer), K2 = 0x22 x 32.
+// The peer (test_peer.rs) is a raw duplex end; the JS vectors below come from the probe
+// tests/node/secret-stream-keepalive.js with K1 = 0x11 x 32 (stream -> peer).
 
 use std::io::ErrorKind;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 
-use super::error::SecretStreamError;
-use super::frame::{IDHEADERBYTES, encode_frame, stream_id};
+use super::frame::encode_frame;
 use super::session::SecretStream;
+use super::test_peer::{
+    K1, assert_at, assert_keepalive_frame, assert_secs, assert_timed_out, stream_and_peer,
+};
 use super::test_support::{Probe, TestIo, session_pair};
 use crate::noise;
 use crate::secretstream::{Pull, Push};
-
-const K1: [u8; 32] = [0x11; 32];
-const K2: [u8; 32] = [0x22; 32];
-const HASH: [u8; 64] = [0x33; 64];
-const PUBLIC_KEY: [u8; 32] = [0xCC; 32];
-/// Virtual clock rounds deadlines up to a millisecond; a few periods add a few of them.
-const TOLERANCE: Duration = Duration::from_millis(50);
 
 /// JS probe `sentA[0]`: `38 00 00`, 32-byte stream id, 24-byte secretstream header of K1.
 const JS_ID_MESSAGE: &str = "38000007fa5856f1781e509fb6bfc4eb97ddb078fd276941f9b4176c1ff56dbc019388ca9e492ef3a1cbac39b642e089ea5320e1120de44d4dbd2d";
@@ -55,85 +50,6 @@ fn push_writes_the_bytes_js_sent() {
         let frame = encode_frame(&push.next(plain)).unwrap();
         assert_eq!(hex::encode(frame), frame_hex);
     }
-}
-
-/// One frame the stream sent, decrypted, with the virtual time it was complete.
-struct Seen {
-    wire: Vec<u8>,
-    plain: Vec<u8>,
-    at: Duration,
-}
-
-fn assert_secs(seen: &Seen, secs: u64) {
-    assert_at(seen.at, secs);
-}
-
-fn assert_at(at: Duration, secs: u64) {
-    let want = Duration::from_secs(secs);
-    assert!(
-        at >= want && at < want + TOLERANCE,
-        "at {at:?}, expected {secs} s"
-    );
-}
-
-fn assert_keepalive_frame(seen: &Seen) {
-    assert_eq!(seen.wire.len(), 20);
-    assert_eq!(seen.wire[..3], [0x11, 0, 0]);
-    assert!(seen.plain.is_empty());
-}
-
-fn assert_timed_out(err: SecretStreamError) {
-    let SecretStreamError::Io(e) = err else {
-        panic!("expected an I/O error, got {err:?}");
-    };
-    assert_eq!(e.kind(), ErrorKind::TimedOut);
-    assert_eq!(e.to_string(), "Stream timed out");
-}
-
-/// The raw end of the connection: reads what the stream sends (key K1), writes with K2.
-struct Peer {
-    raw: DuplexStream,
-    rx: Pull,
-    tx: Push,
-}
-
-impl Peer {
-    /// ID exchange as the responder: take the stream's header, send ours.
-    async fn meet(mut raw: DuplexStream) -> Self {
-        let mut id_message = [0u8; 3 + IDHEADERBYTES];
-        raw.read_exact(&mut id_message).await.unwrap();
-        let (tx, header) = Push::new(&K2);
-        let mut ours = stream_id(&HASH, false).to_vec();
-        ours.extend_from_slice(&header);
-        raw.write_all(&encode_frame(&ours).unwrap()).await.unwrap();
-        let rx = Pull::new(&K1, &id_message[3 + 32..].try_into().unwrap());
-        Self { raw, rx, tx }
-    }
-
-    async fn send(&mut self, plain: &[u8]) {
-        let frame = encode_frame(&self.tx.next(plain)).unwrap();
-        self.raw.write_all(&frame).await.unwrap();
-    }
-
-    async fn next_frame(&mut self, t0: Instant) -> Seen {
-        let mut wire = vec![0u8; 3];
-        self.raw.read_exact(&mut wire).await.unwrap();
-        let len = wire[0] as usize | (wire[1] as usize) << 8 | (wire[2] as usize) << 16;
-        wire.resize(3 + len, 0);
-        self.raw.read_exact(&mut wire[3..]).await.unwrap();
-        let at = t0.elapsed();
-        let (plain, _tag) = self.rx.next(&wire[3..]).unwrap();
-        Seen { wire, plain, at }
-    }
-}
-
-async fn stream_and_peer(capacity: usize) -> (SecretStream<DuplexStream>, Peer) {
-    let (stream_io, peer_io) = tokio::io::duplex(capacity);
-    let (stream, peer) = tokio::join!(
-        SecretStream::from_session(true, stream_io, K1, K2, HASH, PUBLIC_KEY),
-        Peer::meet(peer_io),
-    );
-    (stream.unwrap(), peer)
 }
 
 #[tokio::test(start_paused = true)]

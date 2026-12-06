@@ -5,7 +5,8 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 
 use super::error::SecretStreamError;
 use super::frame::{read_frame, write_frame};
-use super::session::{PendingHeader, SecretStream};
+use super::peer_header::PendingHeader;
+use super::session::SecretStream;
 use crate::secretstream::{self, ABYTES};
 
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
