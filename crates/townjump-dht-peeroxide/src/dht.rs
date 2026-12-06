@@ -79,7 +79,7 @@ impl Dht for PeeroxideDht {
         value: &[u8],
         seq: Option<u64>,
     ) -> Result<u64, DhtError> {
-        self.node.ready().await?;
+        self.node.check_alive()?;
         let pair = fork_pair(kp);
         let put = self.node.handle.mutable_put(&pair, value, seq.unwrap_or(0));
         Ok(put.await.map_err(map_error)?.seq)
@@ -92,7 +92,7 @@ impl Dht for PeeroxideDht {
         latest: Option<bool>,
     ) -> Result<Option<MutableRecord>, DhtError> {
         let _ = latest;
-        self.node.ready().await?;
+        self.node.check_alive()?;
         let got = self
             .node
             .handle
@@ -146,3 +146,7 @@ mod addr_tests;
 #[cfg(test)]
 #[path = "dht_put_tests.rs"]
 mod put_tests;
+
+#[cfg(test)]
+#[path = "dht_start_tests.rs"]
+mod dht_start_tests;

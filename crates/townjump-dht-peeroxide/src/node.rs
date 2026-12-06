@@ -187,7 +187,8 @@ impl Node {
         }
     }
 
-    /// A live node that finished bootstrap (JS: `await dht.ready()` inside operations).
+    /// A live node that finished bootstrap. JS operations (`mutablePut`, `mutableGet`, `connect`) do not wait for `ready()`;
+    /// here only `lan_race::dht_path` and `relay` wait.
     pub async fn ready(&self) -> Result<(), DhtError> {
         self.check_alive()?;
         self.handle.bootstrapped().await.map_err(map_error)
