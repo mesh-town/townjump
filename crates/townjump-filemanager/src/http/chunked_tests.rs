@@ -182,3 +182,45 @@ async fn extension_edges_match_node() {
         assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{line:?}");
     }
 }
+
+/// Hands out `1;` and 40 000 bytes of `a` without CRLF, then stays pending for good.
+struct Endless {
+    left: usize,
+    started: bool,
+}
+
+impl tokio::io::AsyncRead for Endless {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        out: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        if !self.started {
+            self.started = true;
+            out.put_slice(b"1;");
+            return std::task::Poll::Ready(Ok(()));
+        }
+        if self.left == 0 {
+            return std::task::Poll::Pending;
+        }
+        let n = self.left.min(out.remaining()).min(4096);
+        out.put_slice(&vec![b'a'; n]);
+        self.left -= n;
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn chunk_line_over_limit_fails_before_crlf() {
+    let mut r = Endless {
+        left: 40_000,
+        started: false,
+    };
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        read_body(&mut r, &mut Vec::new(), Framing::Chunked, 1 << 20),
+    )
+    .await
+    .expect("the limit must fire before the line ends");
+    assert_eq!(done.unwrap_err().kind(), io::ErrorKind::InvalidData);
+}

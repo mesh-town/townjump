@@ -144,3 +144,19 @@ async fn folder_over_a_file_fails_and_over_a_dangling_link_fails() {
     );
     assert!(!out.join("nowhere").exists());
 }
+
+#[test]
+fn enter_refuses_a_link() {
+    let (_t, root, out) = setup();
+    symlink(&out, root.join("l")).unwrap();
+    let dir = std::fs::File::open(&root).unwrap();
+    assert!(enter(&dir, std::ffi::OsStr::new("l")).is_err());
+}
+
+#[test]
+fn enter_follows_nothing_but_enters_a_real_dir() {
+    let (_t, root, _out) = setup();
+    std::fs::create_dir(root.join("d")).unwrap();
+    let dir = std::fs::File::open(&root).unwrap();
+    assert!(enter(&dir, std::ffi::OsStr::new("d")).is_ok());
+}

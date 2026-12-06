@@ -58,9 +58,17 @@ fn make_file(root: &Path, new: &Path) -> Option<io::Result<()>> {
     Some(made.map(|_| ()).map_err(io::Error::from))
 }
 
+/// Opens the folder `name` below `fd`; a link at `name` is refused, never followed.
+#[cfg(unix)]
+fn enter(fd: impl std::os::fd::AsFd, name: &std::ffi::OsStr) -> io::Result<std::os::fd::OwnedFd> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(openat(fd, name, flags, Mode::empty())?)
+}
+
 #[cfg(unix)]
 fn make_folder(root: &Path, new: &Path) -> Option<io::Result<()>> {
-    use rustix::fs::{Mode, OFlags, mkdirat, openat};
+    use rustix::fs::{Mode, mkdirat};
     use rustix::io::Errno;
     // Climb to the nearest existing ancestor; only "does not exist" lets the climb go on.
     let mut missing = Vec::new();
@@ -79,15 +87,14 @@ fn make_folder(root: &Path, new: &Path) -> Option<io::Result<()>> {
             Err(e) => return Some(Err(e)),
         }
     };
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     for name in missing.into_iter().rev() {
         match mkdirat(&fd, name, Mode::from_bits_truncate(0o777)) {
             Ok(()) | Err(Errno::EXIST) => {}
             Err(e) => return Some(Err(e.into())),
         }
-        fd = match openat(&fd, name, flags, Mode::empty()) {
+        fd = match enter(&fd, name) {
             Ok(next) => next,
-            Err(e) => return Some(Err(e.into())),
+            Err(e) => return Some(Err(e)),
         };
     }
     Some(Ok(()))

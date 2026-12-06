@@ -160,3 +160,20 @@ async fn tail_kept_after_tiny_chunks() {
         .unwrap();
     assert_eq!(buf, b"NEXT");
 }
+
+#[tokio::test]
+async fn drain_keeps_buffer_small() {
+    let (mut a, mut b) = duplex(1 << 16);
+    let writer = tokio::spawn(async move {
+        let zeros = vec![0u8; 1 << 16];
+        for _ in 0..64 {
+            a.write_all(&zeros).await.unwrap();
+        }
+    });
+    let mut buf = Vec::new();
+    drain_body(&mut b, &mut buf, Framing::Length(4 << 20))
+        .await
+        .unwrap();
+    writer.await.unwrap();
+    assert!(buf.capacity() <= 64 * 1024, "capacity {}", buf.capacity());
+}
