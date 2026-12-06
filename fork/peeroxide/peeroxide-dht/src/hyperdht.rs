@@ -22,6 +22,7 @@ mod connect_flow;
 mod connect_holders;
 mod connect_holepunch;
 mod connect_lan;
+mod connect_node;
 mod connect_payload;
 mod connect_race;
 mod connect_relayed;
