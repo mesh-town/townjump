@@ -259,16 +259,6 @@ fn pct_encode(s: &str, keep: impl Fn(u8) -> bool) -> String {
     out
 }
 
-/// `O_CREAT|O_EXCL`: an existing entry (including a dangling link) -> `AlreadyExists`.
-pub(crate) async fn create_new(path: &str) -> std::io::Result<()> {
-    tokio::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .await
-        .map(|_| ())
-}
-
 #[cfg(test)]
 #[path = "safe_tests.rs"]
 mod tests;
