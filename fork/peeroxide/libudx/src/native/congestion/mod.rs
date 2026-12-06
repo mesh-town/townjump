@@ -137,7 +137,7 @@ impl CongestionController {
         now: Instant,
     ) {
         let acked_count = acked_packets.len() as u32;
-        self.delivered += acked_count;
+        self.delivered = self.delivered.wrapping_add(acked_count);
         self.delivered_ts = Some(now);
 
         // Recovery/Loss exit: once the highest ACK'd seq reaches the recovery

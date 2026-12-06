@@ -172,3 +172,16 @@ fn app_limited_wraps_at_u32_max() {
     c.check_app_limited(0, 1);
     assert_eq!(c.app_limited, 1, "a wrapped sum of 0 is clamped to 1");
 }
+
+/// `delivered` is u32 arithmetic in C and wraps; in debug Rust a plain `+=` would panic.
+#[test]
+fn delivered_wraps_at_u32_max() {
+    let mut c = CongestionController::new(1180, 100);
+    let now = Instant::now();
+    let sent: Vec<_> = (1..=3)
+        .map(|seq| (seq, c.on_packet_sent(seq, 0, now)))
+        .collect();
+    c.delivered = u32::MAX - 1;
+    ack_after(&mut c, &sent, now + Duration::from_millis(10));
+    assert_eq!(c.delivered, 1, "(MAX - 1) + 3 wraps to 1");
+}
