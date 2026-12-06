@@ -28,3 +28,7 @@ pub(super) fn trace(step: &str, relay: Option<&Ipv4Peer>, t0: Instant) {
         t0.elapsed().as_millis()
     );
 }
+
+#[cfg(test)]
+#[path = "connect_trace_tests.rs"]
+mod tests;
