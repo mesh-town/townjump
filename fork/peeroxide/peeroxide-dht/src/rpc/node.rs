@@ -20,6 +20,7 @@ use crate::query::{Query, QueryResult, parse_bootstrap_str};
 use crate::routing_table::RoutingTable;
 
 use super::adaptive::Adaptive;
+use super::bootstrap_names::BootstrapNames;
 use super::command::DhtCommand;
 use super::consts::{CMD_FIND_NODE, DRAIN_INTERVAL_MS, REFRESH_TICKS, TICK_INTERVAL_MS};
 use super::handle::DhtHandle;
@@ -63,6 +64,8 @@ pub(super) struct DhtNode {
     pub(super) deferred_reply_rx: mpsc::UnboundedReceiver<DeferredReply>,
     /// Bootstrap strings that did not resolve yet (retried by `top_up_from_bootstrap`).
     pub(super) bootstrap_unresolved: Vec<String>,
+    /// Names that resolved once; resolved again by `top_up_from_bootstrap` after `RERESOLVE_INTERVAL`.
+    pub(super) bootstrap_names: BootstrapNames,
     pub(super) bootstrap_resolving: bool,
     pub(super) bootstrap_resolved_tx: mpsc::UnboundedSender<ResolvedBootstrap>,
     pub(super) bootstrap_resolved_rx: mpsc::UnboundedReceiver<ResolvedBootstrap>,
@@ -232,7 +235,8 @@ pub(super) async fn build_node(
     let (mode_tx, mode) = watch::channel(start_mode(&adaptive, &config, ephemeral, &node_address));
 
     let mut config = config;
-    let (resolved, bootstrap_unresolved) = split_bootstrap(&config.bootstrap).await;
+    let (resolved, bootstrap_unresolved, bootstrap_names) =
+        split_bootstrap(&config.bootstrap).await;
     config.bootstrap = resolved;
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -267,6 +271,7 @@ pub(super) async fn build_node(
         deferred_reply_tx,
         deferred_reply_rx,
         bootstrap_unresolved,
+        bootstrap_names,
         bootstrap_resolving: false,
         bootstrap_resolved_tx,
         bootstrap_resolved_rx,

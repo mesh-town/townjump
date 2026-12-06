@@ -16,6 +16,7 @@
 mod suspend;
 
 mod adaptive;
+mod bootstrap_names;
 mod command;
 mod consts;
 mod handle;
