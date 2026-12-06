@@ -185,7 +185,7 @@ fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
 
-fn is_token(b: u8) -> bool {
+pub(super) fn is_token(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
@@ -236,7 +236,7 @@ fn parse_request_line(line: &[u8]) -> Result<(String, String, u8), Reject> {
     Ok((method.to_string(), latin1(target), minor))
 }
 
-fn parse_header_line(line: &[u8]) -> Result<(String, String), Reject> {
+pub(super) fn parse_header_line(line: &[u8]) -> Result<(String, String), Reject> {
     let Some(colon) = line.iter().position(|&b| b == b':') else {
         return Err(Reject::BadRequest);
     };

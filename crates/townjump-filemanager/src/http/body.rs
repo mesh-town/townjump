@@ -1,11 +1,12 @@
 // JS: node/lib/_http_incoming + llhttp (Content-Length, chunked).
+use super::chunked;
 use super::head::Headers;
 use super::work;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-/// Limit for a chunk-size or trailer line (llhttp cuts earlier; this is memory protection).
-const MAX_LINE: usize = 8192;
+/// Limit for a chunk-size or trailer line (the Node limit, 16 KiB).
+const MAX_LINE: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Framing {
@@ -96,29 +97,46 @@ async fn fill<R: AsyncRead + Unpin>(
 }
 
 /// Line up to CRLF (excluding it), starting at `*pos`; `*pos` moves past the CRLF.
+/// A bare LF, or a CR that is not followed by LF, is an error at once.
 async fn read_line<R: AsyncRead + Unpin>(
     r: &mut R,
     buf: &mut Vec<u8>,
     pos: &mut usize,
 ) -> io::Result<Vec<u8>> {
-    // Bytes of the current line already searched.
+    // Bytes of the current line already searched; none of them is CR or LF.
     let mut scanned: usize = 0;
     loop {
-        let from = (*pos + scanned.saturating_sub(1)).min(buf.len());
-        let hit = buf[from..].windows(2).position(|w| w == b"\r\n");
-        work::add(hit.map_or(buf.len() - from, |i| i + 2));
-        if let Some(i) = hit {
-            let end = from + i;
-            let line = buf[*pos..end].to_vec();
-            work::add(line.len());
-            *pos = end + 2;
-            return Ok(line);
-        }
-        scanned = buf.len() - *pos;
-        if scanned > MAX_LINE {
+        let from = (*pos + scanned).min(buf.len());
+        let hit = buf[from..].iter().position(|&b| b == b'\r' || b == b'\n');
+        work::add(hit.map_or(buf.len() - from, |i| i + 1));
+        let Some(i) = hit else {
+            scanned = buf.len() - *pos;
+            if scanned > MAX_LINE {
+                return Err(invalid("chunked line too long"));
+            }
+            fill(r, buf, pos).await?;
+            continue;
+        };
+        let end = from + i;
+        if end - *pos > MAX_LINE {
             return Err(invalid("chunked line too long"));
         }
-        fill(r, buf, pos).await?;
+        if buf[end] == b'\n' {
+            return Err(invalid("bare LF in chunked framing"));
+        }
+        match buf.get(end + 1) {
+            Some(b'\n') => {
+                let line = buf[*pos..end].to_vec();
+                work::add(line.len());
+                *pos = end + 2;
+                return Ok(line);
+            }
+            Some(_) => return Err(invalid("bare CR in chunked framing")),
+            None => {
+                scanned = end - *pos;
+                fill(r, buf, pos).await?;
+            }
+        }
     }
 }
 
@@ -184,10 +202,16 @@ where
 {
     loop {
         let line = read_line(r, buf, pos).await?;
-        let size = parse_chunk_size(&line)?;
+        let size = chunked::parse_size_line(&line)?;
         if size == 0 {
             // trailers up to the empty line
-            while !read_line(r, buf, pos).await?.is_empty() {}
+            loop {
+                let line = read_line(r, buf, pos).await?;
+                if line.is_empty() {
+                    break;
+                }
+                chunked::check_trailer(&line)?;
+            }
             return Ok(());
         }
         if !take_exact(r, buf, pos, size, sink).await? {
@@ -197,17 +221,6 @@ where
             return Err(invalid("no CRLF after chunk"));
         }
     }
-}
-
-fn parse_chunk_size(line: &[u8]) -> io::Result<u64> {
-    let hex = line.split(|&b| b == b';').next().unwrap_or(&[]);
-    let hex = std::str::from_utf8(hex)
-        .map_err(|_| invalid("chunk size"))?
-        .trim();
-    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid("chunk size"));
-    }
-    u64::from_str_radix(hex, 16).map_err(|_| invalid("chunk size"))
 }
 
 #[cfg(test)]
