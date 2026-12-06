@@ -206,6 +206,14 @@ These change receive or encoding: `b302a4c` (3.0.0), `5636fb6` (3.2.0), `2af5451
 - `hypercore-crypto` 3.6.1 → 3.7.0: `namespace('hyperswarm/dht', [0..12])`, `hash`, `data`, `discoveryKey`, signatures — outputs are equal (`hash('abc') = bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319`). The first 8 bytes of `NS` for id 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12: `14d6d4b49214ab10`, `f1191cd5e67b10b5`, `0ea5f9f225bac23c`, `c9e2bffb41e679fc`, `36386adddf9f6fd6`, `ded293cd93fb395e`, `668e823edd5ce7f5`, `cda4d97105a38a41`, `1ce0cc184aa7d815`, `ff40419103cc0214`, `d3c98c1e7a84e405`, `4d7cd7a2bcad2c60`.
 - `@hyperswarm/secret-stream` 6.9.1 → 6.9.2: only the `filterZeroByteMessages` flag (D5).
 
+## D16. hyperdht: final holepunch reply
+
+The client ends the final holepunch round at once in three cases, as the reference does (`connect.js:581-594`):
+- Any reply code other than NONE (also `TRY_LATER`) gives `HolepunchAborted` (reference: `REMOTE_ABORTED`). `TRY_LATER` is not retried; with a relay, the connection stays on the relay.
+- A reply with `punching=false` gives `HolepunchFailed` (reference: `REMOTE_NOT_HOLEPUNCHING`).
+- `punch()` = false gives `HolepunchFailed` (reference: `REMOTE_NOT_HOLEPUNCHABLE`). A `Connected` event already in the queue wins.
+- Not changed: the same codes in the probe rounds (no server sends them) and a final reply that fails to decrypt (reference: `HOLEPUNCH_INVALID`; only a corrupted reply).
+
 ## Beyond the list: Rust differences from the reference
 
 These are not version deltas (they differ from both the old and the new JS), but they are visible on the wire and matter for the vectors. Items 1-5 and 7 describe upstream peeroxide 1.7.3; the fork fixes them. The other items state the fork's current behavior.

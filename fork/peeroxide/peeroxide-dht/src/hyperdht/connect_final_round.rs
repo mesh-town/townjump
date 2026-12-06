@@ -140,6 +140,11 @@ impl HyperDhtHandle {
                         verified_host,
                     );
                 }
+                // JS REMOTE_NOT_HOLEPUNCHING (connect.js:585): the peer will not punch back.
+                if !reply_hp.punching {
+                    puncher.destroy();
+                    return Err(HyperDhtError::HolepunchFailed);
+                }
             }
         }
         Ok(None)
@@ -159,7 +164,7 @@ async fn race_punch(
     // received the peer's probe — the peer's NAT opened its hole towards that
     // socket's mapping. The clone in `Connected` keeps it alive after the
     // puncher drops.
-    let timed_out = {
+    let failed = {
         let punch_fut = puncher.punch(fr.pool, fr.runtime);
         tokio::pin!(punch_fut);
         let mut punch_done = false;
@@ -168,6 +173,7 @@ async fn race_punch(
 
         loop {
             tokio::select! {
+                biased;
                 res = next_connected(event_rx) => {
                     return res.map(|(addr, socket)| {
                         punched_result(
@@ -179,8 +185,13 @@ async fn race_punch(
                         )
                     });
                 }
-                _ = punch_fut.as_mut(), if !punch_done => {
+                ok = punch_fut.as_mut(), if !punch_done => {
                     punch_done = true;
+                    if !ok {
+                        // JS REMOTE_NOT_HOLEPUNCHABLE (connect.js:594).
+                        tracing::debug!("local punch cannot start");
+                        break true;
+                    }
                     tracing::debug!("local punch loop completed, awaiting Connected event");
                 }
                 _ = deadline_sleep.as_mut() => {
@@ -190,13 +201,13 @@ async fn race_punch(
         }
     };
 
-    if timed_out {
-        tracing::debug!("punch deadline elapsed");
+    if failed {
+        tracing::debug!("punch deadline elapsed or punch impossible");
         puncher.destroy();
         return Err(HyperDhtError::HolepunchFailed);
     }
 
-    unreachable!("holepunch select loop exited without return or timeout");
+    unreachable!("holepunch select loop exited without return or failure");
 }
 
 #[cfg(test)]

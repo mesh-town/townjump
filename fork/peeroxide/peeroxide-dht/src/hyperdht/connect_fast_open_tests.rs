@@ -231,11 +231,16 @@ fn probe_reply_without_to_adds_no_sample() {
 }
 
 #[test]
-fn final_reply_aborted_is_an_error() {
+fn final_reply_non_none_codes_are_errors() {
     assert!(matches!(
         final_reply_error(crate::hyperdht_messages::ERROR_ABORTED),
         Err(HyperDhtError::HolepunchAborted)
     ));
     assert!(final_reply_error(ERROR_NONE).is_ok());
-    assert!(final_reply_error(crate::hyperdht_messages::ERROR_TRY_LATER).is_ok());
+    for code in [crate::hyperdht_messages::ERROR_TRY_LATER, 99] {
+        assert!(matches!(
+            final_reply_error(code),
+            Err(HyperDhtError::HolepunchAborted)
+        ));
+    }
 }

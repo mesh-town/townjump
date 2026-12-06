@@ -210,8 +210,32 @@ async fn the_cancelled_probe_request_is_not_retried() {
     assert!(!retried, "request was repeated after Connected");
 }
 
+/// Fields of the relay's reply to the final request (`punching = None`: echo the request's flag).
+#[derive(Clone)]
+struct FinalReply {
+    error: u64,
+    punching: Option<bool>,
+    addresses: Option<Vec<Ipv4Peer>>,
+    /// Answer the final request with a bare 1-byte packet (no reply): the peer's probe arrives instead.
+    byte_instead: bool,
+}
+
+impl Default for FinalReply {
+    fn default() -> Self {
+        Self {
+            error: ERROR_NONE,
+            punching: None,
+            byte_instead: false,
+            addresses: Some(vec![Ipv4Peer {
+                host: "127.0.0.1".into(),
+                port: 9,
+            }]),
+        }
+    }
+}
+
 /// One scripted reply of the relay: the holepunch payload is encrypted as the server would do it.
-fn relay_reply(request: &Datagram, final_error: u64) -> Option<Vec<u8>> {
+fn relay_reply(request: &Datagram, final_reply: &FinalReply) -> Option<Vec<u8>> {
     let Ok(Message::Request(req)) = crate::messages::decode_message(&request.data) else {
         return None;
     };
@@ -219,20 +243,24 @@ fn relay_reply(request: &Datagram, final_error: u64) -> Option<Vec<u8>> {
         crate::hyperdht_messages::decode_holepunch_msg_from_bytes(req.value.as_deref()?).ok()?;
     let sp = SecurePayload::new(nw_result().holepunch_secret);
     let asked = sp.decrypt(&msg.payload).ok()?;
+    if asked.punching && final_reply.byte_instead {
+        return Some(vec![0]);
+    }
     let reply = HolepunchPayload {
         error: if asked.punching {
-            final_error
+            final_reply.error
         } else {
             ERROR_NONE
         },
         firewall: FIREWALL_CONSISTENT,
         round: asked.round,
         connected: false,
-        punching: false,
-        addresses: Some(vec![Ipv4Peer {
-            host: "127.0.0.1".into(),
-            port: 9,
-        }]),
+        punching: final_reply.punching.unwrap_or(asked.punching),
+        addresses: if asked.punching {
+            final_reply.addresses.clone()
+        } else {
+            FinalReply::default().addresses
+        },
         remote_address: None,
         token: Some([3; 32]),
         remote_token: asked.token,
@@ -261,12 +289,20 @@ fn relay_reply(request: &Datagram, final_error: u64) -> Option<Vec<u8>> {
 
 /// The relay answers every probe with a verified, consistent reply and the final request with `final_error`.
 fn run_scripted_relay(h: &mut Harness, final_error: u64) -> JoinHandle<()> {
+    let reply = FinalReply {
+        error: final_error,
+        ..FinalReply::default()
+    };
+    run_scripted_relay_with(h, reply)
+}
+
+fn run_scripted_relay_with(h: &mut Harness, final_reply: FinalReply) -> JoinHandle<()> {
     let mut rx = std::mem::replace(&mut h.relay_rx, tokio::sync::mpsc::unbounded_channel().1);
     let sock = h.relay_sock.clone();
     tokio::spawn(async move {
         while let Some(d) = rx.recv().await {
             if d.data.len() > 1
-                && let Some(bytes) = relay_reply(&d, final_error)
+                && let Some(bytes) = relay_reply(&d, &final_reply)
             {
                 let _ = sock.send_to(&bytes, d.addr);
             }
@@ -348,3 +384,6 @@ fn holepunch_records_to_in_samples_full_when_it_differs_from_peer_address() {
     assert_eq!(nat.firewall, FIREWALL_CONSISTENT);
     assert_eq!(nat.addresses, Some(vec![seen_as]));
 }
+
+#[path = "connect_holepunch_final_tests.rs"]
+mod final_reply;

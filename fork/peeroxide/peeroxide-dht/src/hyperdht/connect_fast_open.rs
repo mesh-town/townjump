@@ -10,7 +10,7 @@ use libudx::UdxSocket;
 
 use crate::holepuncher::{HolepunchEvent, Holepuncher};
 use crate::hyperdht_messages::{
-    ERROR_ABORTED, ERROR_NONE, FIREWALL_UNKNOWN, HolepunchPayload, NoisePayload, PEER_HOLEPUNCH,
+    ERROR_NONE, FIREWALL_UNKNOWN, HolepunchPayload, NoisePayload, PEER_HOLEPUNCH,
 };
 use crate::messages::Ipv4Peer;
 use crate::noise_wrap::NoiseWrapResult;
@@ -137,11 +137,11 @@ pub(crate) fn add_probe_sample(nat: &mut crate::nat::Nat, resp: &ResponseData) {
     }
 }
 
-/// A server `ERROR_ABORTED` in the final reply ends the connect at once (as in the probe loop).
+/// Any non-NONE code ends the connect (JS `REMOTE_ABORTED`, connect.js:581); TRY_LATER is not retried.
 pub(super) fn final_reply_error(error: u64) -> Result<(), HyperDhtError> {
     match error {
-        ERROR_ABORTED => Err(HyperDhtError::HolepunchAborted),
-        _ => Ok(()),
+        ERROR_NONE => Ok(()),
+        _ => Err(HyperDhtError::HolepunchAborted),
     }
 }
 
