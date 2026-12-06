@@ -139,3 +139,87 @@ async fn win_unsafe_names_left_out_of_safe_listing() {
         }
     }
 }
+
+fn safe_cfg(root: &str, admin: bool, entries: usize) -> Config {
+    let mut c = cfg(root, admin);
+    c.safe_root = Some(std::fs::canonicalize(root).unwrap());
+    c.limits.listing_entries = entries;
+    c
+}
+
+async fn html_cfg(c: &Config) -> (u16, String) {
+    let Outcome::Reply(r) = render_listing(c, &c.root, "/").await else {
+        panic!("not Reply")
+    };
+    let Body::Bytes(b) = r.body else {
+        panic!("not Bytes")
+    };
+    (r.status, String::from_utf8(b).unwrap())
+}
+
+#[tokio::test]
+async fn safe_listing_over_budget_is_500() {
+    let fx = fixture();
+    let root = std::path::PathBuf::from(fx.root());
+    std::fs::remove_dir_all(root.join("a")).unwrap();
+    for f in ["x", "y", "z"] {
+        std::fs::write(root.join(f), "1").unwrap();
+    }
+    let (status, _) = html_cfg(&safe_cfg(&fx.root(), false, 2)).await;
+    assert_eq!(status, 500);
+}
+
+#[tokio::test]
+async fn safe_option_tree_stops_at_budget() {
+    let fx = fixture();
+    let root = std::path::PathBuf::from(fx.root());
+    for d in ["a/b", "c", "c/d"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    let all = html_cfg(&safe_cfg(&fx.root(), true, 1000)).await.1;
+    // Root listing: a, c, b.txt = 3 entries; the rest of the budget is for sizes and the tree.
+    let (status, part) = html_cfg(&safe_cfg(&fx.root(), true, 8)).await;
+    assert_eq!(status, 200);
+    let count = |h: &str| h.matches("<option value=\"/").count();
+    assert_eq!(count(&all), 4);
+    assert!(count(&part) < count(&all), "{part}");
+}
+
+fn options(h: &str) -> String {
+    let from = h.find("<option value=\"/").unwrap();
+    let to = h.rfind("</option>").unwrap() + "</option>".len();
+    h[from..to].to_owned()
+}
+
+#[tokio::test]
+async fn option_values_with_normal_root_unchanged() {
+    let fx = fixture();
+    std::fs::create_dir(std::path::Path::new(&fx.root()).join("a/b")).unwrap();
+    let h = html_of(&fx.root(), true).await;
+    assert_eq!(
+        options(&h),
+        "<option value=\"/a\">a</option><option value=\"/a/b\">&nbsp;&nbsp;&nbsp;&nbsp;b</option>"
+    );
+}
+
+#[tokio::test]
+async fn option_values_with_abnormal_roots_are_relative() {
+    let fx = fixture();
+    let tmp = fx.0.to_string_lossy().into_owned();
+    let real = std::path::Path::new(&tmp).join("root");
+    std::fs::create_dir(real.join("a/b")).unwrap();
+    std::fs::create_dir(real.join("a.b")).unwrap();
+    std::fs::create_dir(std::path::Path::new(&tmp).join("x")).unwrap();
+    for root in [
+        format!("{tmp}/./root"),
+        format!("{tmp}/x/../root"),
+        format!("{tmp}//root"),
+        format!("{tmp}/root/"),
+    ] {
+        let h = html_of(&root, true).await;
+        assert!(h.contains("<option value=\"/a\">a</option>"), "{root}");
+        assert!(h.contains("<option value=\"/a/b\">"), "{root}");
+        assert!(h.contains("<option value=\"/a.b\">a.b</option>"), "{root}");
+        assert!(!h.contains(&format!("value=\"{tmp}")), "{root}");
+    }
+}

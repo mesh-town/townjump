@@ -198,22 +198,6 @@ mod fs {
     }
 
     #[tokio::test]
-    async fn create_new_cases() {
-        let (_g, root, out) = setup("create");
-        let fresh = s(&root.join("fresh.txt"));
-        create_new(&fresh).await.unwrap();
-        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "");
-        let old = s(&root.join("f.txt"));
-        let e = create_new(&old).await.unwrap_err();
-        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read_to_string(&old).unwrap(), "x");
-        symlink(out.join("new.txt"), root.join("dang")).unwrap();
-        let e = create_new(&s(&root.join("dang"))).await.unwrap_err();
-        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
-        assert!(!out.join("new.txt").exists());
-    }
-
-    #[tokio::test]
     async fn open_confined_refuses_a_link_out_of_the_root() {
         let (_g, root, out) = setup("open-out");
         symlink(out.join("s.txt"), root.join("peek")).unwrap();

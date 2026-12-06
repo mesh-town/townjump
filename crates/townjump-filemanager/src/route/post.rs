@@ -1,5 +1,5 @@
 // JS: livefiles/index.js:handlePostRequest (:123-189), createFolder/createFile (:676-700).
-use super::{Outcome, found_500, header_value_ok, plain, safe};
+use super::{Outcome, found_500, header_value_ok, plain, safe, safe_create};
 use crate::codec::{
     jspath,
     query::{QsValue, get, parse_query},
@@ -30,7 +30,7 @@ pub(crate) async fn handle_post(cfg: &Config, url: &str, body: &[u8]) -> Outcome
     {
         return plain(403, "Forbidden");
     }
-    create(&new, folder, url, cfg.safe()).await
+    create(cfg, &new, folder, url).await
 }
 
 /// (this is a folder, name) or None if the form is malformed.
@@ -46,16 +46,22 @@ fn fields(q: &[(String, QsValue)]) -> Option<(bool, &str)> {
     }
 }
 
-async fn create(new: &str, folder: bool, url: &str, safe: bool) -> Outcome {
-    let (done, fail) = if folder {
-        (
-            tokio::fs::create_dir_all(new).await,
-            "Error creating folder.",
-        )
-    } else if safe {
-        (safe::create_new(new).await, "Error creating file.")
+async fn create(cfg: &Config, new: &str, folder: bool, url: &str) -> Outcome {
+    let safe = cfg.safe();
+    let fail = if folder {
+        "Error creating folder."
     } else {
-        (tokio::fs::write(new, b"").await, "Error creating file.")
+        "Error creating file."
+    };
+    let done = if let Some(root) = &cfg.safe_root {
+        match safe_create::create_in(root, new, folder).await {
+            Some(r) => r,
+            None => return plain(403, "Forbidden"),
+        }
+    } else if folder {
+        tokio::fs::create_dir_all(new).await
+    } else {
+        tokio::fs::write(new, b"").await
     };
     if let Err(e) = done {
         if safe && !folder && e.kind() == std::io::ErrorKind::AlreadyExists {
