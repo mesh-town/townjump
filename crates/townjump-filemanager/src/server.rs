@@ -68,6 +68,7 @@ impl Filemanager {
                 body_total: t.total,
                 idle: Some(t.idle),
                 auth_fail_delay: t.auth_fail_delay,
+                listing_entries: crate::limits::SAFE_LISTING_ENTRIES,
             };
         }
     }

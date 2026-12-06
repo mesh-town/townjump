@@ -15,6 +15,9 @@ pub(crate) const SAFE_AUTH_FAIL_DELAY: Duration = Duration::from_secs(1);
 /// `--safe-mode`: logins in the gate (the holder and the waiters) at most; the next one gets `429` at once.
 pub(crate) const SAFE_AUTH_QUEUE: usize = 8;
 
+/// `--safe-mode`: directory entries one request may read in all (a listing, folder sizes, the folder tree).
+pub(crate) const SAFE_LISTING_ENTRIES: usize = 50_000;
+
 /// Deadlines of one server. `idle` — longest silence while a body is read; `None` outside `--safe-mode`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Limits {
@@ -23,6 +26,8 @@ pub(crate) struct Limits {
     pub idle: Option<Duration>,
     /// Pause before a 401 for a wrong password; zero outside `--safe-mode`.
     pub auth_fail_delay: Duration,
+    /// Entries one request may read from directories; `usize::MAX` (not used) outside `--safe-mode`.
+    pub listing_entries: usize,
 }
 
 impl Limits {
@@ -32,6 +37,7 @@ impl Limits {
             body_total: REQUEST_TIMEOUT,
             idle: None,
             auth_fail_delay: Duration::ZERO,
+            listing_entries: usize::MAX,
         }
     }
 
@@ -41,6 +47,7 @@ impl Limits {
             body_total: SAFE_BODY_TOTAL_TIMEOUT,
             idle: Some(SAFE_BODY_IDLE_TIMEOUT),
             auth_fail_delay: SAFE_AUTH_FAIL_DELAY,
+            listing_entries: SAFE_LISTING_ENTRIES,
         }
     }
 }
