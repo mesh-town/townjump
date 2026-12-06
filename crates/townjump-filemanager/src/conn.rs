@@ -39,6 +39,9 @@ pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
     let mut first = Some(Instant::now() + conn.cfg.limits.headers);
     while conn.next_request(first.take()).await {}
     let _ = conn.wr.shutdown().await;
+    if conn.cfg.safe() {
+        conn.linger().await;
+    }
 }
 
 /// Decision point: a JS crash -> `on_fatal` call; under `--safe-mode` a 400 (`safe::bad_request`) instead of a crash.
@@ -238,6 +241,19 @@ impl Conn {
         let mut rd = IdleRead::new(&mut self.rd, limits.idle);
         let drained = drain_body(&mut rd, &mut self.buf, fr);
         matches!(timeout(limits.body_total, drained).await, Ok(Ok(())))
+    }
+
+    /// `--safe-mode`: after the response, read and discard until the client closes (same deadlines as a body
+    /// drain), so that closing with unread bytes does not reset the connection and destroy the response.
+    async fn linger(&mut self) {
+        self.buf.clear();
+        let limits = self.cfg.limits;
+        let mut rd = IdleRead::new(&mut self.rd, limits.idle);
+        let sink = async {
+            let mut chunk = [0u8; 16384];
+            while matches!(rd.read(&mut chunk).await, Ok(n) if n > 0) {}
+        };
+        let _ = timeout(limits.body_total, sink).await;
     }
 
     /// No response: read and discard until the client closes.
