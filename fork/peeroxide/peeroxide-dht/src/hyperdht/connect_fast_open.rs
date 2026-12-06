@@ -137,7 +137,7 @@ pub(crate) fn add_probe_sample(nat: &mut crate::nat::Nat, resp: &ResponseData) {
     }
 }
 
-/// Any non-NONE code ends the connect (JS `REMOTE_ABORTED`, connect.js:581); TRY_LATER is not retried.
+/// Any non-NONE code ends the connect (JS `REMOTE_ABORTED`, connect.js:580-581); TRY_LATER is not retried.
 pub(super) fn final_reply_error(error: u64) -> Result<(), HyperDhtError> {
     match error {
         ERROR_NONE => Ok(()),

@@ -140,7 +140,7 @@ impl HyperDhtHandle {
                         verified_host,
                     );
                 }
-                // JS REMOTE_NOT_HOLEPUNCHING (connect.js:585): the peer will not punch back.
+                // JS REMOTE_NOT_HOLEPUNCHING (connect.js:749-750): the peer will not punch back.
                 if !reply_hp.punching {
                     puncher.destroy();
                     return Err(HyperDhtError::HolepunchFailed);
@@ -188,7 +188,7 @@ async fn race_punch(
                 ok = punch_fut.as_mut(), if !punch_done => {
                     punch_done = true;
                     if !ok {
-                        // JS REMOTE_NOT_HOLEPUNCHABLE (connect.js:594).
+                        // JS REMOTE_NOT_HOLEPUNCHABLE (connect.js:753-754).
                         tracing::debug!("local punch cannot start");
                         break true;
                     }
