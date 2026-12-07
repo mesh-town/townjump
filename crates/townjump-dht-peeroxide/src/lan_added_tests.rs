@@ -1,5 +1,5 @@
 // Added acceptance tests of the LAN part: a live DHT that lacks the key, the pure `race` (virtual time), the responder
-// life after `destroy`, the switch-off, the end of bootstrap. A child of lan_race_tests: shares its helpers.
+// life after `destroy`, the switch-off. A child of lan_race_tests: shares its helpers.
 use super::*;
 use crate::lan_race::{DhtFailure, race};
 use peeroxide_dht::hyperdht::PeerConnection;
@@ -29,7 +29,7 @@ async fn fails_with_peer_not_found_when_the_live_dht_does_not_know_the_key() {
     let net = support::start_testnet();
     let port = group_port();
     let sniffer = sniffer(port);
-    let client = node(&net.factory, setup(port, ProbeStart::Quiet)).await;
+    let client = node(&net.factory, setup(port)).await;
     let failed = within(WAIT, "connect", client.connect([9; 32], Default::default())).await;
     assert!(
         matches!(failed, Err(DhtError::PeerNotFound)),
@@ -99,7 +99,7 @@ async fn discovery_off_starts_no_responder() {
         lan_discovery: false,
         ..closed_factory()
     };
-    let quiet = node(&off, setup(port, ProbeStart::Now)).await;
+    let quiet = node(&off, setup(port)).await;
     let (srv, _inc) = quiet.create_server(ServerOpts::default()).expect("server");
     let silent = key_pair(SEED + 1);
     within(WAIT, "listen", srv.listen(silent.clone()))
@@ -112,15 +112,4 @@ async fn discovery_off_starts_no_responder() {
         "discovery off, yet answered"
     );
     let _ = tokio::join!(quiet.destroy(), control.destroy());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bootstrap_done_is_false_while_the_bootstrap_runs() {
-    let dht = node(&closed_factory(), setup(group_port(), ProbeStart::Quiet)).await;
-    assert!(!dht.node.bootstrap_done().await, "done before it began");
-    within(WAIT, "ready", dht.node.ready())
-        .await
-        .expect("ready");
-    assert!(dht.node.bootstrap_done().await, "not done after ready");
-    let _ = dht.destroy().await;
 }

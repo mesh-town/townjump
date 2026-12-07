@@ -110,6 +110,10 @@ impl PeeroxideServer {
             .lan_target
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(target);
+        #[cfg(test)]
+        if let Some(gate) = &self.shared.lan.setup.gate {
+            gate.notified().await;
+        }
         self.shared.lan.register(target, port);
     }
 }
