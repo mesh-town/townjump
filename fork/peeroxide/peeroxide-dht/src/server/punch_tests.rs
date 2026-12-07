@@ -18,6 +18,7 @@ fn state(round: u64) -> PunchState {
     PunchState {
         puncher: None,
         punch_addrs: vec![peer("10.0.0.2", 4000)],
+        sampling: None,
         secure: Some(SecurePayload::new(SECRET)),
         round,
         punching: false,

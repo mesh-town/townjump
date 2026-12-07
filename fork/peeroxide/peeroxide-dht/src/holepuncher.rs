@@ -89,6 +89,7 @@ mod sampling;
 
 pub use addresses::match_address;
 use recv_adapter::spawn_recv_adapter_for_socket;
+pub(crate) use sampling::SampleProgress;
 
 impl Holepuncher {
     pub async fn new(

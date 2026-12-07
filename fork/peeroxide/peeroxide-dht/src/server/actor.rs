@@ -15,6 +15,7 @@ use super::actor_relay as arelay;
 use super::conn::{self, Pending};
 use super::handshake::{self, Hello};
 use super::opts::ServerOpts;
+use super::punch::sampling::{Deferred, defer, sampler_wait};
 use super::punch::{self, Round};
 use super::relay::Relayed;
 use super::reply::encode_holepunch;
@@ -54,6 +55,8 @@ pub(super) enum Internal {
     },
     /// The relayed connection of slot `id` went direct or closed.
     RelayDone { id: u64 },
+    /// A PEER_HOLEPUNCH round that waited for the NAT sampler of its puzzle.
+    Round(Box<Deferred>),
 }
 
 /// What the server listens for.
@@ -145,7 +148,7 @@ pub(super) async fn run(
                 Some(cmd) => on_command(&mut st, cmd),
                 None => break,
             },
-            Some(notice) = internal_rx.recv() => on_internal(&mut st, notice, &internal_tx),
+            Some(notice) = internal_rx.recv() => on_internal(&mut st, notice, &internal_tx).await,
             Some(order) = freeze.recv() => super::freeze::on_freeze(&mut st, order).await,
             _ = tick.tick() => on_tick(&mut st),
         }
@@ -203,8 +206,16 @@ async fn on_event(st: &mut State, event: ServerEvent, internal: &UnboundedSender
             reply_tx,
             ..
         } => {
-            let bytes = on_holepunch(st, &msg, &from, &peer_address).await;
-            let _ = reply_tx.send(bytes);
+            let request = Deferred {
+                msg,
+                from,
+                peer_address,
+                reply_tx,
+            };
+            match sampler_wait(st, request.msg.id) {
+                Some(progress) => defer(progress, request, internal.clone()),
+                None => answer_round(st, request).await,
+            }
         }
     }
 }
@@ -215,8 +226,9 @@ fn on_tick(st: &mut State) {
     arelay::expire_relayed(st, now);
 }
 
-fn on_internal(st: &mut State, notice: Internal, internal: &UnboundedSender<Internal>) {
+async fn on_internal(st: &mut State, notice: Internal, internal: &UnboundedSender<Internal>) {
     match notice {
+        Internal::Round(request) => answer_round(st, *request).await,
         Internal::Arrived { id, addr } => on_arrived(st, id, addr),
         Internal::RelayPaired { id, paired } => arelay::on_relay_paired(st, id, paired, internal),
         Internal::RelayDone { id } => arelay::on_relay_done(st, id),
@@ -231,6 +243,17 @@ fn on_arrived(st: &mut State, id: u64, addr: SocketAddr) {
     pending.relay = None;
     st.table.clear_later(id, Instant::now());
     crate::spawn_unit::spawn_unit(conn::finish(pending, addr, st.incoming.clone()));
+}
+
+async fn answer_round(st: &mut State, request: Deferred) {
+    let Deferred {
+        msg,
+        from,
+        peer_address,
+        reply_tx,
+    } = request;
+    let bytes = on_holepunch(st, &msg, &from, &peer_address).await;
+    let _ = reply_tx.send(bytes);
 }
 
 /// One PEER_HOLEPUNCH round for the slot `msg.id`; `None` = no answer.
