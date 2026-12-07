@@ -146,3 +146,7 @@ impl HyperDhtHandle {
 #[cfg(test)]
 #[path = "connect_route_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "connect_hold_tests.rs"]
+mod hold_tests;
