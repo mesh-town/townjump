@@ -6,8 +6,10 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::holepuncher::Holepuncher;
+use crate::hyperdht_messages::PEER_HOLEPUNCH;
 use crate::hyperdht_messages::{FIREWALL_UNKNOWN, HolepunchPayload, MODE_FROM_RELAY, RelayInfo};
 use crate::messages::Ipv4Peer;
+use crate::rpc::UserRequestParams;
 use crate::rpc::{DhtConfig, DhtHandle};
 use crate::secure_payload::SecurePayload;
 use crate::server::ServerOpts;
@@ -172,4 +174,84 @@ async fn a_punch_round_still_sees_the_sampled_addresses() {
         !addresses.is_empty(),
         "the round carries the sampled addresses"
     );
+}
+
+/// Round 1 of a client that shook hands through the cluster; the request goes to the server itself.
+async fn round_over_the_network(
+    cl: &Cluster,
+    server_port: u16,
+    tag: u8,
+) -> (Instant, tokio::task::JoinHandle<(Instant, Option<Vec<u8>>)>) {
+    let client = node(cl, true).await;
+    let server_pk = key(1).public_key;
+    let (mut nw, noise) = hello(&key(tag), server_pk, FIREWALL_UNKNOWN, Some(7));
+    let reply = raw_handshake(&client, server_pk, &noise, &cl.addrs[0]).await;
+    let payload = nw
+        .recv(&reply.expect("handshake reply").noise)
+        .expect("payload");
+    let id = payload.holepunch.expect("a firewalled server punches").id;
+    let secret = nw.finalize().expect("finalize").holepunch_secret;
+    let asked = HolepunchPayload {
+        error: 0,
+        firewall: FIREWALL_UNKNOWN,
+        round: 1,
+        connected: false,
+        punching: false,
+        addresses: None,
+        remote_address: None,
+        token: Some([9; 32]),
+        remote_token: None,
+    };
+    let sealed = SecurePayload::new(secret).encrypt(&asked).expect("encrypt");
+    // The client plays the relay itself: FROM_RELAY to the server, the reply comes back to us.
+    let me = client.handle.local_port().await.expect("client port");
+    let msg = crate::hyperdht_messages::HolepunchMessage {
+        mode: MODE_FROM_RELAY,
+        id,
+        payload: sealed,
+        peer_address: Some(peer("127.0.0.1", me)),
+    };
+    let value = crate::hyperdht_messages::encode_holepunch_msg_to_bytes(&msg).expect("encode");
+    let params = UserRequestParams {
+        command: PEER_HOLEPUNCH,
+        target: Some(crate::crypto::hash(&server_pk)),
+        value: Some(value),
+        timeout_ms: Some(5000),
+        retries: Some(0),
+        ..UserRequestParams::default()
+    };
+    let sent = Instant::now();
+    let task = tokio::spawn(async move {
+        let got = client
+            .handle
+            .dht()
+            .request(params, "127.0.0.1", server_port)
+            .await;
+        (Instant::now(), got.ok().and_then(|r| r.value))
+    });
+    (sent, task)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_round_before_the_samples_waits_outside_the_actor() {
+    within(async {
+        let cl = cluster(3).await;
+        let server = serve(node(&cl, true).await, &key(1), ServerOpts::default()).await;
+        let _holes = add_black_holes(server.handle.dht(), 10).await;
+        let port = server.handle.local_port().await.expect("server port");
+        let (sent, round_task) = round_over_the_network(&cl, port, 2).await;
+        // The round now waits for the sampler; a second client must not wait with it.
+        let second = shake(&cl, 3).await;
+        let b_done = Instant::now();
+        assert!(second < Duration::from_millis(1000), "B waited {second:?}");
+        let (a_done, value) = round_task.await.expect("round task");
+        assert!(value.is_some(), "the round is answered");
+        assert!(a_done > b_done, "the round answers after B");
+        assert!(
+            a_done - sent >= Duration::from_millis(800),
+            "the round waited for the sampler: {:?}",
+            a_done - sent
+        );
+    })
+    .await;
 }
