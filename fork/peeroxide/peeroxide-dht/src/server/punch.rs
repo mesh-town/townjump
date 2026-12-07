@@ -5,12 +5,12 @@
 use std::time::Duration;
 
 use libudx::{UdxRuntime, UdxSocket};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use super::conn::{FollowStream, follow_frames};
 use super::reply::{abort_payload, round_payload};
-use crate::holepuncher::{HolepunchEvent, Holepuncher};
+use crate::holepuncher::{HolepunchEvent, Holepuncher, SampleProgress};
 use crate::hyperdht::{HolepunchFilter, HolepunchInput, HyperDhtError, HyperDhtHandle};
 use crate::hyperdht_messages::{ERROR_NONE, HolepunchMessage, HolepunchPayload, RelayInfo};
 use crate::messages::Ipv4Peer;
@@ -29,6 +29,8 @@ pub(super) struct PunchState {
     /// Reflexive samples of the puzzle: payload `addresses` (JS `p.nat.addresses`);
     /// the handshake adds interface addresses to them.
     pub(super) punch_addrs: Vec<Ipv4Peer>,
+    /// Progress of the background NAT sampler; `None` when nothing samples in the background.
+    pub(super) sampling: Option<watch::Receiver<SampleProgress>>,
     /// Round payload cipher; known only after the Noise handshake is final (`arm`).
     secure: Option<SecurePayload>,
     round: u64,
@@ -63,16 +65,12 @@ pub(super) async fn setup(
     let mut puncher = Holepuncher::new(&pool, rt, true, false, remote_fw, tx)
         .await
         .map_err(|e| HyperDhtError::StreamEstablishment(format!("holepunch socket: {e}")))?;
-    let added = puncher.auto_sample(dht.dht()).await;
-    tracing::debug!(
-        added,
-        firewall = puncher.nat.firewall,
-        "server punch auto_sample"
-    );
+    // JS holepuncher.js:20: the sampler runs in the background; a round takes its result.
+    let sampling = puncher.start_watched_sampling(dht.dht());
     match socket_and_port(&puncher).await {
         Ok((socket, port)) => {
-            let punch_addrs = puncher.punch_addresses();
-            let state = PunchState::new(puncher, punch_addrs);
+            let mut state = PunchState::new(puncher, Vec::new());
+            state.sampling = Some(sampling);
             Ok((state, socket, port))
         }
         Err(e) => {
@@ -150,6 +148,7 @@ impl PunchState {
         Self {
             puncher: Some(puncher),
             punch_addrs,
+            sampling: None,
             secure: None,
             round: 0,
             punching: false,
@@ -267,7 +266,8 @@ pub(super) fn fast_ping_target(
     (nat.is_settled() && ours.contains(remote)).then(|| peer_address.clone())
 }
 
-/// One PEER_HOLEPUNCH round (JS 516-639). `analyze` and TRY_LATER are left out: the puzzle NAT is sampled once in `setup`.
+/// One PEER_HOLEPUNCH round (JS 516-639). `analyze` and TRY_LATER are left out: the actor waits
+/// for the sampler before the round (`punch_sampling`), and the round takes the samples found so far.
 pub(super) fn round(
     st: &mut PunchState,
     msg: &HolepunchMessage,
@@ -280,6 +280,7 @@ pub(super) fn round(
     let Some((remote, token)) = st.open(&msg.payload, &peer_address.host) else {
         return Round::Silent;
     };
+    st.refresh_samples();
     if remote.error != ERROR_NONE {
         return st.abort(remote.round);
     }
@@ -310,6 +311,9 @@ pub(super) fn round(
         None => Round::Silent,
     }
 }
+
+#[path = "punch_sampling.rs"]
+pub(super) mod sampling;
 
 #[cfg(test)]
 #[path = "punch_tests.rs"]

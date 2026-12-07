@@ -72,7 +72,8 @@ pub(super) async fn prepare(
 ) -> Result<Prepared, HyperDhtError> {
     if plan == Plan::Holepunch {
         let (punch, socket, port) = punch::setup(&st.dht, &st.rt, remote_fw).await?;
-        let addresses4 = Holepuncher::handshake_addresses4(&punch.punch_addrs, port);
+        // JS server.js:380: the reply carries local addresses only; samples go into the rounds.
+        let addresses4 = Holepuncher::handshake_addresses4(&[], port);
         return Ok(Prepared {
             socket,
             addresses4,
