@@ -30,6 +30,8 @@ mod keepalive_waker_tests;
 #[cfg(test)]
 mod lazy_header_tests;
 mod message;
+#[cfg(test)]
+mod message_tests;
 mod peer_header;
 mod session;
 mod split;

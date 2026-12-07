@@ -8,7 +8,7 @@ use std::task::{Context, Poll, ready};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::error::SecretStreamError;
-use super::frame::encode_frame;
+use super::frame::{MAX_MESSAGE_LEN, encode_frame};
 use super::session::SecretStream;
 use crate::secretstream::{self, ABYTES};
 
@@ -44,13 +44,19 @@ impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
 
     /// Phase 1 of a write: finish the frame a cancelled write left in `tx`, then encrypt `data`
     /// and put its frame there. Emptying `tx`, encrypting and queueing happen in one poll, so no
-    /// other poll (a keepalive) can take `tx` in between. `Pending` leaves the cipher untouched.
+    /// other poll (a keepalive) can take `tx` in between. `Pending` leaves the cipher untouched,
+    /// and so does a message too large for one frame: that fails before the cipher moves.
     pub(super) fn poll_queue(
         &mut self,
         cx: &mut Context<'_>,
         data: &[u8],
     ) -> Poll<Result<(), SecretStreamError>> {
         self.remember_writer(cx);
+        // Check before `encrypt.next`: a failed write must not move the cipher past the peer's.
+        let framed_len = data.len().saturating_add(ABYTES);
+        if framed_len > MAX_MESSAGE_LEN {
+            return Poll::Ready(Err(SecretStreamError::MessageTooLarge { len: framed_len }));
+        }
         ready!(self.poll_drain_tx(cx))?;
         let encrypted = self.encrypt.next(data);
         // encrypted = [enc_tag(1)][ciphertext][mac(16)] = data.len() + ABYTES bytes
