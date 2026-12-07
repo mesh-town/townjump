@@ -3,9 +3,9 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## 0.1.58
+## 0.1.59
 
-Versions 0.1.56 to 0.1.58 are listed together.
+Versions 0.1.56 to 0.1.59 are listed together.
 
 - `--filemanager --safe-mode`: if a folder has more than 50 000 entries, the page shows the first entries and the line
   "Showing the first N entries. The folder has more entries." The answer is 200. Before, the answer was 500. An error
@@ -17,6 +17,8 @@ Versions 0.1.56 to 0.1.58 are listed together.
   total time limit. Before, each step had its own limit.
 - SecretStream: a write that is larger than one frame fails before the cipher state changes. The stream stays usable.
 - SecretStream: with `set_timeout`, a write (also on the write half) fails with `TimedOut` after the idle timeout.
+- Tests: the keepalive back-off tests count pauses in ping rounds and pass on slow hosts. New tests check that a
+  client connection holds its socket while the server is silent. No change in behavior.
 
 ## 0.1.55
 
