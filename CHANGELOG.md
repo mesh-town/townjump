@@ -3,6 +3,21 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.58
+
+Versions 0.1.56 to 0.1.58 are listed together.
+
+- `--filemanager --safe-mode`: if a folder has more than 50 000 entries, the page shows the first entries and the line
+  "Showing the first N entries. The folder has more entries." The answer is 200. Before, the answer was 500. An error
+  when the server reads the folder still gives 500.
+- `--filemanager --safe-mode` on Unix: the size of a file in the folder list and the mark that the file is readable
+  come from the open folder, not from a path. The read mark uses the mode bits, the owner and the groups of the
+  server process. ACLs are not read.
+- `--filemanager --safe-mode`: the server discards an unread request body and waits for the client to close in one
+  total time limit. Before, each step had its own limit.
+- SecretStream: a write that is larger than one frame fails before the cipher state changes. The stream stays usable.
+- SecretStream: with `set_timeout`, a write (also on the write half) fails with `TimedOut` after the idle timeout.
+
 ## 0.1.55
 
 Versions 0.1.49 to 0.1.55 are listed together.
