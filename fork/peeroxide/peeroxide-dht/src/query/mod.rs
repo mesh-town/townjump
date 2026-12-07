@@ -29,7 +29,7 @@ mod helpers;
 mod setup;
 
 use helpers::make_down_hint;
-pub(crate) use helpers::{parse_bootstrap_str, resolve_bootstrap_nodes};
+pub(crate) use helpers::{Pinger, parse_bootstrap_str, resolve_bootstrap_nodes, silent_pinger};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 

@@ -12,6 +12,8 @@ pub(super) const RERESOLVE_INTERVAL: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(super) struct BootstrapNames {
     entries: Vec<Entry>,
+    /// Literal `ip:port` strings of the start list; they are never resolved again.
+    literals: Vec<String>,
 }
 
 struct Entry {
@@ -21,6 +23,19 @@ struct Entry {
 }
 
 impl BootstrapNames {
+    /// Remembers an address that came from a literal `ip:port` string.
+    pub(super) fn record_literal(&mut self, addr: &str) {
+        if !self.literals.iter().any(|a| a == addr) {
+            self.literals.push(addr.into());
+        }
+    }
+
+    /// True when `addr` is held by a literal or by a name other than `raw`.
+    pub(super) fn held_by_other(&self, raw: &str, addr: &str) -> bool {
+        self.literals.iter().any(|a| a == addr)
+            || self.entries.iter().any(|e| e.raw != raw && e.addr == addr)
+    }
+
     /// Names whose last resolution is old enough to run again.
     pub(super) fn due(&self) -> Vec<String> {
         let now = Instant::now();

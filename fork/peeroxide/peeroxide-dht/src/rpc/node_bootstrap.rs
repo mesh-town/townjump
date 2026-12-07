@@ -7,24 +7,43 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::query::{Query, parse_bootstrap_str, resolve_bootstrap_nodes};
+use crate::query::{Pinger, Query, parse_bootstrap_str, resolve_bootstrap_nodes, silent_pinger};
 
 use super::bootstrap_names::BootstrapNames;
+use super::command::DhtCommand;
 use super::node::DhtNode;
 
 /// Result of one name-resolution round: each raw bootstrap string with its `ip:port` form, if it resolved.
 pub(super) type ResolvedBootstrap = Vec<(String, Option<String>)>;
 
+/// The `ip:port` of an `ip@host:port` string whose IP is valid; the start path uses it at once.
+pub(super) fn suggested_addr(s: &str) -> Option<String> {
+    let (host, port) = parse_bootstrap_str(s)?;
+    let hinted = s[..s.rfind(':')?].contains('@');
+    (hinted && host.parse::<std::net::IpAddr>().is_ok()).then(|| format!("{host}:{port}"))
+}
+
 /// Splits `raw` into resolved `ip:port` strings, the strings that did not resolve (kept for a retry)
 /// and the host names that did resolve (kept to be resolved again later).
-/// Strings without a valid port can never resolve and are dropped.
+/// Strings without a valid port can never resolve and are dropped. The IP of an `ip@host` string joins
+/// the list at once (start waits for no ping and no DNS); the first round of the running node checks it.
 pub(super) async fn split_bootstrap(raw: &[String]) -> (Vec<String>, Vec<String>, BootstrapNames) {
     let (mut resolved, mut unresolved) = (Vec::new(), Vec::new());
     let mut names = BootstrapNames::default();
-    for (s, found) in resolve_each(raw).await {
+    let mut found_all = Vec::with_capacity(raw.len());
+    for s in raw {
+        if let Some(addr) = suggested_addr(s) {
+            found_all.push((s.clone(), Some(addr)));
+        } else {
+            found_all.extend(resolve_each(std::slice::from_ref(s), silent_pinger()).await);
+        }
+    }
+    for (s, found) in found_all {
         match found {
             Some(addr) => {
-                if s != addr {
+                if s == addr {
+                    names.record_literal(&addr);
+                } else {
                     names.record(&s, &addr);
                 }
                 resolved.push(addr)
@@ -39,11 +58,35 @@ pub(super) async fn split_bootstrap(raw: &[String]) -> (Vec<String>, Vec<String>
 /// Upper bound for resolving ONE name; a hung `getaddrinfo` must not pin `bootstrap_resolving` forever.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 
-async fn resolve_each(raw: &[String]) -> ResolvedBootstrap {
-    resolve_each_with(raw, RESOLVE_TIMEOUT, |s| async move {
-        resolve_bootstrap_nodes(&[s]).await.pop()
+async fn resolve_each(raw: &[String], ping: Pinger) -> ResolvedBootstrap {
+    resolve_each_with(raw, RESOLVE_TIMEOUT, |s| {
+        let ping = ping.clone();
+        async move { resolve_bootstrap_nodes(&[s], &ping).await.pop() }
     })
     .await
+}
+
+/// A pinger that asks the node actor (through a weak sender, so it keeps no channel open) to ping.
+// JS: dht-rpc/index.js `this.ping({ host: suggestedIP, port })`
+pub(super) fn actor_pinger(tx: mpsc::WeakUnboundedSender<DhtCommand>) -> Pinger {
+    std::sync::Arc::new(move |host, port| {
+        let tx = tx.clone();
+        Box::pin(async move {
+            let Some(tx) = tx.upgrade() else { return false };
+            let (reply_tx, rx) = tokio::sync::oneshot::channel();
+            if tx
+                .send(DhtCommand::Ping {
+                    host,
+                    port,
+                    reply_tx,
+                })
+                .is_err()
+            {
+                return false;
+            }
+            matches!(rx.await, Ok(Ok(_)))
+        })
+    })
 }
 
 /// Resolves the names one by one; a name that takes longer than `limit` counts as unresolved.
@@ -95,14 +138,18 @@ impl DhtNode {
             return;
         }
         let mut raw = self.bootstrap_unresolved.clone();
+        raw.extend(self.bootstrap_hinted.iter().cloned());
         raw.extend(self.bootstrap_names.due());
+        raw.sort();
+        raw.dedup();
         if raw.is_empty() {
             return;
         }
         self.bootstrap_resolving = true;
         let tx: mpsc::UnboundedSender<ResolvedBootstrap> = self.bootstrap_resolved_tx.clone();
+        let ping = actor_pinger(self.cmd_tx_weak.clone());
         crate::spawn_unit::spawn_unit(async move {
-            let _ = tx.send(resolve_each(&raw).await);
+            let _ = tx.send(resolve_each(&raw, ping).await);
         });
     }
 
@@ -113,6 +160,7 @@ impl DhtNode {
         let mut any = false;
         for (raw, found) in done {
             let Some(addr) = found else { continue };
+            self.bootstrap_hinted.retain(|s| *s != raw);
             self.bootstrap_unresolved.retain(|s| *s != raw);
             any |= self.apply_resolved(&raw, addr);
         }
@@ -134,7 +182,8 @@ impl DhtNode {
         if old.as_deref() == Some(addr.as_str()) {
             return false;
         }
-        if let Some(old) = old {
+        let held = |old: &str| self.bootstrap_names.held_by_other(raw, old);
+        if let Some(old) = old.filter(|o| !held(o)) {
             self.config.bootstrap.retain(|s| *s != old);
         }
         if !self.config.bootstrap.contains(&addr) {
@@ -155,3 +204,7 @@ mod resolve_tests;
 #[cfg(test)]
 #[path = "node_bootstrap_rerun_tests.rs"]
 mod rerun_tests;
+
+#[cfg(test)]
+#[path = "node_bootstrap_hint_tests.rs"]
+mod hint_tests;

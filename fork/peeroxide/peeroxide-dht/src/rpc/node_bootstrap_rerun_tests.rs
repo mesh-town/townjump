@@ -52,6 +52,29 @@ async fn a_changed_address_replaces_the_old_one() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_shared_old_address_stays_for_the_other_name() {
+    let mut r = rig(&[UNRESOLVED, "other.invalid:9100"]).await;
+    let both = vec![
+        (UNRESOLVED.into(), Some(boot_addr())),
+        ("other.invalid:9100".into(), Some(boot_addr())),
+    ];
+    r.node.handle_bootstrap_resolved(both);
+    r.node
+        .handle_bootstrap_resolved(vec![(UNRESOLVED.into(), Some(NEW_ADDR.into()))]);
+    assert_eq!(r.node.config.bootstrap, [boot_addr(), NEW_ADDR.to_string()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_literal_next_to_a_name_keeps_its_address() {
+    let mut r = rig(&[&boot_addr(), UNRESOLVED]).await;
+    r.node
+        .handle_bootstrap_resolved(vec![(UNRESOLVED.into(), Some(boot_addr()))]);
+    r.node
+        .handle_bootstrap_resolved(vec![(UNRESOLVED.into(), Some(NEW_ADDR.into()))]);
+    assert_eq!(r.node.config.bootstrap, [boot_addr(), NEW_ADDR.to_string()]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_re_resolution_keeps_the_old_address() {
     let mut r = resolved_rig().await;
     r.node

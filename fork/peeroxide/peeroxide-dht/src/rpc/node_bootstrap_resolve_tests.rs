@@ -98,3 +98,27 @@ async fn resolved_bootstrap_before_bootstrap_finished_does_not_refresh() {
     r.node.bootstrapped = false;
     assert_no_refresh_but_accounted(&mut r.node);
 }
+
+/// The actor pinger reaches a live node through the node's own request path.
+#[tokio::test]
+async fn the_actor_pinger_reaches_a_live_node() {
+    use super::super::DhtConfig;
+    use super::super::node::spawn;
+    use super::actor_pinger;
+    use crate::query::resolve_bootstrap_nodes;
+
+    let rt = libudx::UdxRuntime::new().expect("runtime");
+    let cfg = || DhtConfig {
+        bootstrap: Vec::new(),
+        ..DhtConfig::default()
+    };
+    let (_ta, a) = spawn(&rt, cfg()).await.expect("spawn a");
+    let (_tb, b) = spawn(&rt, cfg()).await.expect("spawn b");
+    let port = a.local_port().await.expect("port");
+    let ping = actor_pinger(b.cmd_tx.downgrade());
+    let raw = format!("127.0.0.1@example.invalid:{port}");
+    assert_eq!(
+        resolve_bootstrap_nodes(&[raw], &ping).await,
+        vec![format!("127.0.0.1:{port}")]
+    );
+}
