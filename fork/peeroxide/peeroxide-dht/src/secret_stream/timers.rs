@@ -1,7 +1,9 @@
-//! Keepalive (empty frame) and idle-timeout timers of `SecretStream`, served from the read path.
+//! Keepalive (empty frame) and idle-timeout timers of `SecretStream`.
 //!
 //! The timers are polled by `poll_read`/`read()` of the whole stream and by `read()` of the reading
-//! half after `into_split`: a stream nobody reads from sends no keepalive.
+//! half after `into_split`: a stream nobody reads from sends no keepalive. The write paths only
+//! look at the idle-timeout deadline (they never poll its timer, so they cannot steal the reader's
+//! wakeup): once it has passed, a write fails with `TimedOut`, even if nobody reads.
 // JS: @hyperswarm/secret-stream/index.js
 
 use std::future::Future;
@@ -41,6 +43,11 @@ impl Ticker {
 
     fn is_expired(&mut self, cx: &mut Context<'_>) -> bool {
         self.sleep.as_mut().poll(cx).is_ready()
+    }
+
+    /// The deadline has passed. Reads the clock only: registers no waker.
+    fn is_past(&self) -> bool {
+        self.sleep.deadline() <= Instant::now()
     }
 
     /// Periodic timer (JS `Timeout.on`): an expiry starts the next period.
@@ -116,6 +123,11 @@ impl Timers {
         }
     }
 
+    /// The idle timeout is set and its deadline has passed (no waker registered).
+    pub(super) fn timeout_passed(&self) -> bool {
+        self.timeout.as_ref().is_some_and(Ticker::is_past)
+    }
+
     pub(super) fn poll(&mut self, cx: &mut Context<'_>) -> Result<KeepAliveDue, TimedOut> {
         let timed_out = self.timeout.as_mut().is_some_and(|t| t.is_expired(cx));
         if timed_out {
@@ -126,6 +138,10 @@ impl Timers {
     }
 }
 
+fn timed_out_error() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "Stream timed out")
+}
+
 impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
     /// Send an empty message after `period` without outgoing traffic; zero switches keepalive off.
     ///
@@ -134,8 +150,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
         self.timers.set_keep_alive(period);
     }
 
-    /// Fail reads with `TimedOut` after `period` without incoming bytes; zero (the default)
-    /// switches the timeout off. Call from within a Tokio runtime.
+    /// Fail reads and writes with `TimedOut` after `period` without incoming bytes; zero (the
+    /// default) switches the timeout off. Call from within a Tokio runtime.
     pub fn set_timeout(&mut self, period: Duration) {
         self.timers.set_timeout(period);
     }
@@ -149,11 +165,16 @@ impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
         self.poll_frame(cx)
     }
 
+    /// Write paths: fail with `TimedOut` once the idle timeout has passed. Sends no keepalive.
+    pub(super) fn check_timeout(&self) -> io::Result<()> {
+        if self.timers.timeout_passed() {
+            return Err(timed_out_error());
+        }
+        Ok(())
+    }
+
     fn poll_timers(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
-        let due = self
-            .timers
-            .poll(cx)
-            .map_err(|TimedOut| io::Error::new(io::ErrorKind::TimedOut, "Stream timed out"))?;
+        let due = self.timers.poll(cx).map_err(|TimedOut| timed_out_error())?;
         match due {
             KeepAliveDue::Yes => self.send_keepalive(cx),
             KeepAliveDue::No => Ok(()),

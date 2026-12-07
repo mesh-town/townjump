@@ -79,20 +79,6 @@ async fn split_reader_times_out_after_the_timeout() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn split_writer_still_writes_after_the_reader_timed_out() {
-    let (mut a, mut peer) = stream_and_peer(8192).await;
-    a.set_timeout(Duration::from_secs(2));
-    let t0 = Instant::now();
-    let (mut rd, mut wr) = a.into_split();
-    let read = timeout(Duration::from_secs(30), rd.read())
-        .await
-        .expect("the idle timeout never fired");
-    assert_timed_out(read.unwrap_err());
-    wr.write(b"late").await.unwrap();
-    assert_eq!(frame_within_30s(&mut peer, t0).await.plain, b"late");
-}
-
-#[tokio::test(start_paused = true)]
 async fn split_shutdown_stops_the_keepalive() {
     let ((a, probe), (_b, _)) = session_pair(8192).await;
     let (mut rd, mut wr) = a.into_split();

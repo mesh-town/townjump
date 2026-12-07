@@ -35,7 +35,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> SecretStream<T> {
     /// stream sends a keepalive every [`DEFAULT_KEEP_ALIVE`](super::DEFAULT_KEEP_ALIVE)). The
     /// timers run while the reading half waits in [`SecretStreamReadHalf::read`]: a keepalive goes
     /// out from there, and the idle timeout fails that `read` with `TimedOut`. A write-only
-    /// half sends no keepalive and sees no timeout. Writes still work after the timeout.
+    /// half sends no keepalive, but it sees the timeout: once the timeout has passed, its
+    /// `write` fails with `TimedOut` too, even if nobody reads.
     ///
     /// A frame half-read or half-written before the split carries on through the halves.
     pub fn into_split(self) -> (SecretStreamReadHalf<T>, SecretStreamWriteHalf<T>) {

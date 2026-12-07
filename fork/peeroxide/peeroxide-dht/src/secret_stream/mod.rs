@@ -41,6 +41,8 @@ mod split_keepalive_tests;
 mod test_peer;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod timeout_write_tests;
 mod timers;
 
 pub use error::SecretStreamError;

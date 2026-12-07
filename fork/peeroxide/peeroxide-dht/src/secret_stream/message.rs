@@ -57,6 +57,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
         if framed_len > MAX_MESSAGE_LEN {
             return Poll::Ready(Err(SecretStreamError::MessageTooLarge { len: framed_len }));
         }
+        self.check_timeout()?;
         ready!(self.poll_drain_tx(cx))?;
         let encrypted = self.encrypt.next(data);
         // encrypted = [enc_tag(1)][ciphertext][mac(16)] = data.len() + ABYTES bytes

@@ -227,6 +227,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for SecretStream<T> {
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         this.remember_writer(cx);
+        this.check_timeout()?;
         ready!(this.poll_drain_tx(cx))?;
         if buf.is_empty() {
             return Poll::Ready(Ok(0));
@@ -244,6 +245,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for SecretStream<T> {
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         this.remember_writer(cx);
+        this.check_timeout()?;
         ready!(this.poll_drain_tx(cx))?;
         Pin::new(&mut this.raw).poll_flush(cx)
     }
