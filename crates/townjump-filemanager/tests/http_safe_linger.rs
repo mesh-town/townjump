@@ -3,7 +3,7 @@
 mod support;
 
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::{Reply, SAFE_AUTH, Setup, TempRoot, start_site_timed};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -124,6 +124,31 @@ async fn linger_is_cut_by_total() {
     timeout(Duration::from_secs(5), drip)
         .await
         .expect("the server kept reading past the total deadline");
+}
+
+#[tokio::test]
+async fn drain_and_linger_share_one_deadline() {
+    let site = site(true, Some(short())).await;
+    let (_rd, mut wr) = TcpStream::connect(site.addr).await.unwrap().into_split();
+    // No login: the reply (401) comes at once, the unread body is drained, then the server closes and lingers.
+    let head = "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\n";
+    assert!(wr.write_all(head.as_bytes()).await.is_ok());
+    let began = Instant::now();
+    let drip = async {
+        loop {
+            if wr.write_all(b"x").await.is_err() {
+                return;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(Duration::from_secs(6), drip)
+        .await
+        .expect("the server kept reading past the shared deadline");
+    // `total` is 2 s: one deadline for both stages, not 2 s for each (about 4 s).
+    let took = began.elapsed();
+    assert!(took < Duration::from_millis(3200), "{took:?}");
+    assert!(took >= Duration::from_millis(1500), "{took:?}");
 }
 
 #[tokio::test]

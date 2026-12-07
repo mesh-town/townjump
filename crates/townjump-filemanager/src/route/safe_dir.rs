@@ -19,6 +19,8 @@ pub(crate) struct Entry {
 }
 
 /// What `statat` on the directory descriptor returned for one entry (the entry itself, links not followed).
+// Windows builds never fill it: the owner fields are read on unix only.
+#[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone, Copy)]
 pub(crate) struct Stat {
     pub len: u64,

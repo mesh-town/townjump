@@ -14,7 +14,7 @@ use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::time::timeout;
+use tokio::time::{Instant as Deadline, timeout, timeout_at};
 
 /// livefiles maxRequestSize: 10 MiB.
 const MAX_BODY: usize = 10 * 1024 * 1024;
@@ -24,6 +24,8 @@ struct Conn {
     wr: OwnedWriteHalf,
     buf: Vec<u8>,
     cfg: Arc<Config>,
+    /// End of the drain of an unread body that failed: the long close after it shares this deadline.
+    drain_by: Option<Deadline>,
 }
 
 pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
@@ -34,6 +36,7 @@ pub(crate) async fn serve_conn(stream: TcpStream, cfg: Arc<Config>) {
         wr,
         buf: Vec::new(),
         cfg,
+        drain_by: None,
     };
     // Node: headersTimeout counts from connect — one deadline for peek and the first request's headers.
     let mut first = Some(Instant::now() + conn.cfg.limits.headers);
@@ -240,7 +243,14 @@ impl Conn {
         let limits = self.cfg.limits;
         let mut rd = IdleRead::new(&mut self.rd, limits.idle);
         let drained = drain_body(&mut rd, &mut self.buf, fr);
-        matches!(timeout(limits.body_total, drained).await, Ok(Ok(())))
+        // One deadline for the drain and, if the connection then closes, for the long close after it.
+        let by = Deadline::now() + limits.body_total;
+        self.drain_by = Some(by);
+        let ok = matches!(timeout_at(by, drained).await, Ok(Ok(())));
+        if ok {
+            self.drain_by = None;
+        }
+        ok
     }
 
     /// `--safe-mode`: after the response, read and discard until the client closes (same deadlines as a body
@@ -248,12 +258,16 @@ impl Conn {
     async fn linger(&mut self) {
         self.buf.clear();
         let limits = self.cfg.limits;
+        let by = self
+            .drain_by
+            .take()
+            .unwrap_or_else(|| Deadline::now() + limits.body_total);
         let mut rd = IdleRead::new(&mut self.rd, limits.idle);
         let sink = async {
             let mut chunk = [0u8; 16384];
             while matches!(rd.read(&mut chunk).await, Ok(n) if n > 0) {}
         };
-        let _ = timeout(limits.body_total, sink).await;
+        let _ = timeout_at(by, sink).await;
     }
 
     /// No response: read and discard until the client closes.
