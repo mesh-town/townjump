@@ -152,6 +152,41 @@ async fn drain_and_linger_share_one_deadline() {
 }
 
 #[tokio::test]
+async fn drained_body_does_not_shorten_a_later_linger() {
+    let site = site(true, Some(short())).await;
+    let (mut rd, mut wr) = TcpStream::connect(site.addr).await.unwrap().into_split();
+    // Request 1: no login, whole body sent: 401, the drain succeeds, the connection stays.
+    let req1 = "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n0123456789";
+    wr.write_all(req1.as_bytes()).await.unwrap();
+    let mut got = vec![0u8; 4096];
+    let n = timeout(Duration::from_secs(2), rd.read(&mut got))
+        .await
+        .expect("first reply")
+        .unwrap();
+    assert!(got[..n].starts_with(b"HTTP/1.1 401"));
+    // The pause is longer than `total` (2 s) after the drain.
+    sleep(Duration::from_millis(2500)).await;
+    // Request 2 ends in the long close without a drain: a refused head (400).
+    let head = "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n";
+    wr.write_all(head.as_bytes()).await.unwrap();
+    let began = Instant::now();
+    let drip = async {
+        loop {
+            if wr.write_all(b"x").await.is_err() {
+                return;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(Duration::from_secs(6), drip).await.expect("no cut");
+    assert!(
+        began.elapsed() >= Duration::from_millis(1500),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[tokio::test]
 async fn linger_is_cut_by_idle() {
     let site = site(true, Some(short())).await;
     let (_rd, mut wr) = TcpStream::connect(site.addr).await.unwrap().into_split();

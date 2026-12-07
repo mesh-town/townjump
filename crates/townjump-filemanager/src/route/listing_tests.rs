@@ -193,6 +193,63 @@ fn set_mode(p: &std::path::Path, mode: u32) {
 }
 
 #[cfg(unix)]
+fn fake_stat(mode: u32, len: u64) -> Stat {
+    Stat {
+        len,
+        mode,
+        uid: rustix::process::geteuid().as_raw(),
+        gid: rustix::process::getegid().as_raw(),
+    }
+}
+
+#[cfg(unix)]
+fn plain_entry(name: &str, stat: Stat) -> Entry {
+    Entry {
+        name: name.into(),
+        is_dir: false,
+        is_link: false,
+        stat: Some(stat),
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn safe_entry_row_takes_size_and_read_bit_from_statat() {
+    let fx = fixture();
+    let root = fx.root();
+    std::fs::write(std::path::Path::new(&root).join("f"), "1").unwrap();
+    let big = 3 * 1024 * 1024;
+    let e = plain_entry("f", fake_stat(0o100_600, big));
+    let row = entry_row(&root, "/", &e, None).await.expect("row");
+    assert!(row.contains(&format_bytes(big as f64)), "{row}");
+    if !rustix::process::geteuid().is_root() {
+        let e = plain_entry("f", fake_stat(0o100_000, 1));
+        assert!(entry_row(&root, "/", &e, None).await.is_none());
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn safe_fifo_keeps_the_permission_bit_rule() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let fx = fixture();
+    let root = std::path::PathBuf::from(fx.root());
+    let fifo = root.join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    if !made.is_ok_and(|st| st.success()) {
+        eprintln!("skipped: mkfifo unavailable");
+        return;
+    }
+    set_mode(&fifo, 0o044);
+    let (status, h) = html_cfg(&safe_cfg(&fx.root(), false, 100)).await;
+    assert_eq!(status, 200);
+    // The permission-bit rule (`mode & 0o444`) shows it; the owner class (no bits) would hide it.
+    assert!(h.contains(">pipe<"), "{h}");
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn safe_listing_read_error_is_500() {
     if rustix::process::geteuid().is_root() {

@@ -15,14 +15,22 @@ pub(crate) fn is_regular(st: &Stat) -> bool {
 #[cfg(unix)]
 pub(crate) fn can_read(st: &Stat) -> bool {
     let euid = rustix::process::geteuid().as_raw();
+    let egid = rustix::process::getegid().as_raw();
+    let groups: Vec<u32> = rustix::process::getgroups()
+        .unwrap_or_default()
+        .iter()
+        .map(|g| g.as_raw())
+        .collect();
+    can_read_as(st, euid, egid, &groups)
+}
+
+/// `can_read` for a given user: effective user and group, and supplementary groups.
+#[cfg(unix)]
+pub(crate) fn can_read_as(st: &Stat, euid: u32, egid: u32, groups: &[u32]) -> bool {
     if euid == 0 {
         return true;
     }
-    let in_group = || {
-        let egid = rustix::process::getegid().as_raw();
-        st.gid == egid
-            || rustix::process::getgroups().is_ok_and(|g| g.iter().any(|x| x.as_raw() == st.gid))
-    };
+    let in_group = || st.gid == egid || groups.contains(&st.gid);
     decide(st, euid == st.uid, in_group)
 }
 
