@@ -3,6 +3,25 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.1.62
+
+Versions 0.1.60 to 0.1.62 are listed together.
+
+- Server: the reply to a handshake that needs hole punching does not wait for the NAT sampler. The sampler runs in the
+  background, as in the JavaScript reference. Only a punch round waits for the samples, and it waits outside the
+  server's event loop, so other handshakes and rounds are not delayed. Before, a server behind NAT held each such
+  reply for up to 2 s.
+- Server: the handshake reply for hole punching lists only the local addresses, as in the JavaScript reference. The
+  sampled public addresses go to the punch rounds. A JavaScript client in another subnet no longer takes a sampled
+  public address as the LAN address.
+- DHT bootstrap: for an `ip@host` entry, the node uses the suggested IP at once. The first background round pings
+  it. If the IP is silent, the node resolves the host name and uses that address. If the name does not resolve, the
+  suggested IP stays.
+- DHT bootstrap: when two entries resolve to the same address and one of them later moves, the shared address stays
+  in the list for the other entry. A literal address next to a name that resolves to it stays too.
+- LAN discovery: the responder checks the network interfaces every 15 s while it is not paused. After a change of
+  network without sleep (for example Wi-Fi to Ethernet), the responder answers on the new interface within 15 s.
+
 ## 0.1.59
 
 Versions 0.1.56 to 0.1.59 are listed together.
