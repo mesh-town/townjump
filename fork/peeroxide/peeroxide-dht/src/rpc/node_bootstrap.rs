@@ -24,7 +24,9 @@ pub(super) async fn split_bootstrap(raw: &[String]) -> (Vec<String>, Vec<String>
     for (s, found) in resolve_each(raw).await {
         match found {
             Some(addr) => {
-                if s != addr {
+                if s == addr {
+                    names.record_literal(&addr);
+                } else {
                     names.record(&s, &addr);
                 }
                 resolved.push(addr)
@@ -134,7 +136,8 @@ impl DhtNode {
         if old.as_deref() == Some(addr.as_str()) {
             return false;
         }
-        if let Some(old) = old {
+        let held = |old: &str| self.bootstrap_names.held_by_other(raw, old);
+        if let Some(old) = old.filter(|o| !held(o)) {
             self.config.bootstrap.retain(|s| *s != old);
         }
         if !self.config.bootstrap.contains(&addr) {
