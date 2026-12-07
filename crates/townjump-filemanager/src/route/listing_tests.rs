@@ -157,16 +157,69 @@ async fn html_cfg(c: &Config) -> (u16, String) {
     (r.status, String::from_utf8(b).unwrap())
 }
 
+const NOTICE: &str = "Showing the first";
+
 #[tokio::test]
-async fn safe_listing_over_budget_is_500() {
+async fn safe_listing_over_budget_shows_first_entries_and_a_notice() {
     let fx = fixture();
     let root = std::path::PathBuf::from(fx.root());
     std::fs::remove_dir_all(root.join("a")).unwrap();
-    for f in ["x", "y", "z"] {
+    for f in ["a", "b", "c", "d", "e"] {
         std::fs::write(root.join(f), "1").unwrap();
     }
-    let (status, _) = html_cfg(&safe_cfg(&fx.root(), false, 2)).await;
+    let (status, h) = html_cfg(&safe_cfg(&fx.root(), false, 3)).await;
+    assert_eq!(status, 200);
+    assert_eq!(h.matches("<td class=\"file--name\">").count(), 3, "{h}");
+    assert_eq!(h.matches(NOTICE).count(), 1);
+    assert!(h.contains("Showing the first 3 entries. The folder has more entries."));
+    assert!(h.find(NOTICE).unwrap() < h.find("<table>").unwrap());
+}
+
+#[tokio::test]
+async fn listing_without_safe_mode_has_no_notice() {
+    let fx = fixture();
+    let h = html_of(&fx.root(), false).await;
+    assert!(!h.contains(NOTICE));
+    // Safe mode with a budget that fits: no notice either.
+    let (status, h) = html_cfg(&safe_cfg(&fx.root(), false, 1000)).await;
+    assert_eq!(status, 200);
+    assert!(!h.contains(NOTICE));
+}
+
+#[cfg(unix)]
+fn set_mode(p: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn safe_listing_read_error_is_500() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let fx = fixture();
+    let root = std::path::PathBuf::from(fx.root());
+    let c = safe_cfg(&fx.root(), false, 100);
+    set_mode(&root, 0o000);
+    let (status, _) = html_cfg(&c).await;
+    set_mode(&root, 0o755);
     assert_eq!(status, 500);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn safe_entry_size_and_readable_come_from_statat() {
+    let fx = fixture();
+    let root = std::path::PathBuf::from(fx.root());
+    std::fs::write(root.join("big.bin"), vec![0u8; 2048]).unwrap();
+    std::fs::write(root.join("locked.txt"), "secret").unwrap();
+    set_mode(&root.join("locked.txt"), 0o000);
+    let (status, h) = html_cfg(&safe_cfg(&fx.root(), false, 100)).await;
+    assert_eq!(status, 200);
+    assert!(h.contains(">big.bin<") && h.contains("2 KB"), "{h}");
+    let root_user = rustix::process::geteuid().is_root();
+    assert_eq!(h.contains(">locked.txt<"), root_user, "{h}");
 }
 
 #[tokio::test]

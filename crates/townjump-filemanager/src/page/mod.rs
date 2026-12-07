@@ -6,7 +6,7 @@ const PAGE_HTML: &str = include_str!("page.html");
 const FORM_HTML: &str = include_str!("form.html");
 const LOGO: &str = include_str!("logo.txt");
 
-pub(crate) fn page(title_escaped: &str, rows: &str, form: &str) -> String {
+pub(crate) fn page(title_escaped: &str, rows: &str, form: &str, notice: &str) -> String {
     fill(
         PAGE_HTML,
         &[
@@ -14,10 +14,17 @@ pub(crate) fn page(title_escaped: &str, rows: &str, form: &str) -> String {
             ("TITLE_PATH", title_escaped),
             ("ROWS", rows),
             ("FORM", form),
+            ("NOTICE", notice),
         ],
     )
 }
 
+/// The line above the table when `--safe-mode` cut the listing at the entry budget.
+pub(crate) fn cut_notice(shown: usize) -> String {
+    format!(
+        "<p class=\"notice\">Showing the first {shown} entries. The folder has more entries.</p>"
+    )
+}
 pub(crate) fn form(action: &str, options: &str) -> String {
     fill(FORM_HTML, &[("ACTION", action), ("OPTIONS", options)])
 }

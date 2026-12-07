@@ -11,6 +11,7 @@ pub(crate) mod post;
 pub(crate) mod safe;
 pub(crate) mod safe_create;
 pub(crate) mod safe_dir;
+mod safe_perm;
 mod same_file;
 
 #[cfg(test)]

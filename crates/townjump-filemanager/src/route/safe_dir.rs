@@ -14,6 +14,17 @@ pub(crate) struct Entry {
     pub name: String,
     pub is_dir: bool,
     pub is_link: bool,
+    /// Size and owner data from `statat` on the directory descriptor (unix only; `None` elsewhere).
+    pub stat: Option<Stat>,
+}
+
+/// What `statat` on the directory descriptor returned for one entry (the entry itself, links not followed).
+#[derive(Clone, Copy)]
+pub(crate) struct Stat {
+    pub len: u64,
+    pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
 }
 
 /// Entries that one request may still read. Clones share the same counter.
@@ -45,6 +56,7 @@ struct Raw {
     is_dir: bool,
     is_link: bool,
     len: u64,
+    stat: Option<Stat>,
 }
 
 /// Opens `dir` and checks the open descriptor: `Ok(None)` — it lies outside `root`; `Err` — it cannot be opened.
@@ -87,6 +99,12 @@ fn scan_sync(root: &Path, dir: &str, budget: &Budget) -> io::Result<(Vec<Raw>, b
             is_dir: kind == FileType::Directory,
             is_link: kind == FileType::Symlink,
             len: u64::try_from(st.st_size).unwrap_or(0),
+            stat: Some(Stat {
+                len: u64::try_from(st.st_size).unwrap_or(0),
+                mode: u32::from(st.st_mode),
+                uid: st.st_uid,
+                gid: st.st_gid,
+            }),
         });
     }
     Ok((out, false))
@@ -108,6 +126,7 @@ fn scan_sync(_root: &Path, dir: &str, budget: &Budget) -> io::Result<(Vec<Raw>, 
             is_dir: meta.is_dir(),
             is_link: meta.is_symlink(),
             len: meta.len(),
+            stat: None,
         });
     }
     Ok((out, false))
@@ -130,6 +149,7 @@ pub(crate) async fn read(guard: &Guard, dir: &str) -> io::Result<(Vec<Entry>, bo
             name: r.name,
             is_dir: r.is_dir,
             is_link: r.is_link,
+            stat: r.stat,
         })
         .collect();
     Ok((all, out_of_budget))

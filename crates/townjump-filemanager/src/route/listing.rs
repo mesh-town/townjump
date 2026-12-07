@@ -1,6 +1,6 @@
 // JS: livefiles/index.js:listDirectory (:191-305), calculateDirectorySize (:158-190), getDirectoryOptions (:749-784).
-use super::safe_dir::{self, Budget, Entry, Guard};
-use super::{Outcome, plain, safe};
+use super::safe_dir::{self, Budget, Entry, Guard, Stat};
+use super::{Outcome, plain, safe, safe_perm};
 use crate::codec::{
     jspath,
     text::{escape_html, format_bytes},
@@ -16,13 +16,44 @@ pub(crate) async fn render_listing(cfg: &Config, full: &str, url: &str) -> Outco
         root: root.clone(),
         budget: Budget::new(cfg.limits.listing_entries),
     });
-    // A directory that does not fit the budget is an error, like one that cannot be read.
-    let Ok((entries, false)) = read_entries(full, guard.as_ref()).await else {
+    // A read error is a 500; a directory that does not fit the budget shows the entries read so far and a notice.
+    let Ok((entries, cut)) = read_entries(full, guard.as_ref()).await else {
         return plain(500, "Internal Server Error");
     };
+    let (rows, shown) = build_rows(cfg, full, url, &entries, guard.as_ref()).await;
+    let form = if cfg.admin {
+        page::form(&safe::html(cfg.safe(), url), &dir_options(cfg, guard).await)
+    } else {
+        String::new()
+    };
+    let notice = if cut {
+        page::cut_notice(shown)
+    } else {
+        String::new()
+    };
+    let html = page::page(&escape_html(url), &rows, &form, &notice);
+    let headers = vec![("Content-Type".to_owned(), "text/html".to_owned())];
+    Outcome::Reply(Response {
+        status: 200,
+        reason: None,
+        headers,
+        body: Body::Bytes(html.into_bytes()),
+    })
+}
+
+/// The table rows and how many were shown (entries left out by the Windows rule, the link filter or the
+/// readable check do not count).
+async fn build_rows(
+    cfg: &Config,
+    full: &str,
+    url: &str,
+    entries: &[Entry],
+    guard: Option<&Guard>,
+) -> (String, usize) {
     let mut rows = String::new();
+    let mut shown = 0usize;
     let safe_root = cfg.safe_root.as_deref();
-    for e in &entries {
+    for e in entries {
         let path = jspath::join(&[full, &e.name]);
         if safe::win_name_denied(cfg, &path) {
             continue;
@@ -33,23 +64,12 @@ pub(crate) async fn render_listing(cfg: &Config, full: &str, url: &str) -> Outco
         {
             continue;
         }
-        if let Some(row) = entry_row(full, url, e, guard.as_ref()).await {
+        if let Some(row) = entry_row(full, url, e, guard).await {
             rows.push_str(&row);
+            shown += 1;
         }
     }
-    let form = if cfg.admin {
-        page::form(&safe::html(cfg.safe(), url), &dir_options(cfg, guard).await)
-    } else {
-        String::new()
-    };
-    let html = page::page(&escape_html(url), &rows, &form);
-    let headers = vec![("Content-Type".to_owned(), "text/html".to_owned())];
-    Outcome::Reply(Response {
-        status: 200,
-        reason: None,
-        headers,
-        body: Body::Bytes(html.into_bytes()),
-    })
+    (rows, shown)
 }
 
 /// Entries sorted by name bytes, directories first; type without following links. The flag: the budget ran out.
@@ -76,6 +96,7 @@ async fn read_plain(dir: &str) -> std::io::Result<Vec<Entry>> {
             name,
             is_dir: t.is_dir(),
             is_link: t.is_symlink(),
+            stat: None,
         });
     }
     Ok(all)
@@ -83,13 +104,19 @@ async fn read_plain(dir: &str) -> std::io::Result<Vec<Entry>> {
 
 async fn entry_row(full: &str, url: &str, e: &Entry, guard: Option<&Guard>) -> Option<String> {
     let path = jspath::join(&[full, &e.name]);
-    if !readable(&path, e.is_dir, guard).await {
+    // Under `--safe-mode` on unix a plain file is judged by the data `statat` gave at the read, not by its path.
+    let fd_stat = e
+        .stat
+        .filter(|st| !e.is_dir && !e.is_link && safe_perm::is_regular(st));
+    if !readable(&path, e.is_dir, guard, fd_stat.as_ref()).await {
         return None;
     }
     let href = jspath::join(&[url, &e.name]);
     let href = safe::html(guard.is_some(), &href);
     let size = if e.is_dir {
         dir_size(&path, guard).await
+    } else if let Some(st) = fd_stat {
+        st.len
     } else {
         tokio::fs::metadata(&path).await.ok()?.len()
     };
@@ -116,7 +143,10 @@ async fn entry_row(full: &str, url: &str, e: &Entry, guard: Option<&Guard>) -> O
 
 /// A directory is readable if it lists, a regular file if `access(R_OK)` allows it. FIFO, socket and device
 /// are not opened (open on a FIFO blocks until a writer appears): permission bits decide.
-async fn readable(path: &str, is_dir: bool, guard: Option<&Guard>) -> bool {
+async fn readable(path: &str, is_dir: bool, guard: Option<&Guard>, st: Option<&Stat>) -> bool {
+    if let Some(st) = st {
+        return safe_perm::can_read(st);
+    }
     if is_dir {
         return match guard {
             Some(g) => safe_dir::dir_ok(&g.root, path).await,
