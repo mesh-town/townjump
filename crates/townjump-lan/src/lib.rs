@@ -51,3 +51,7 @@ mod membership_tests;
 #[cfg(test)]
 #[path = "lan_tests.rs"]
 mod lan_tests;
+
+#[cfg(test)]
+#[path = "refresh_timer_tests.rs"]
+mod refresh_timer_tests;
