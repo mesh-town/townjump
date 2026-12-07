@@ -1,16 +1,14 @@
-// Tests of the LAN part of the adapter: responder lifecycle, the race of `connect`, the probe trigger (virtual time).
+// Tests of the LAN part of the adapter: responder lifecycle, the race of `connect`.
 // Every test has its own group port; nodes without peers talk over loopback, the JS testnet gives a live DHT.
 // ci.yml skips the multicast tests of this module on the hosted macOS runner by exact name.
 use crate::dht::PeeroxideDht;
 use crate::factory::PeeroxideFactory;
-use crate::lan_race::{ProbeStart, SILENCE, Table, wait_start};
 use crate::node::LanSetup;
 use crate::server::PeeroxideServer;
 use std::net::{SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::Notify;
 use townjump_dht::{Dht, DhtError, DhtServer, Incoming, ServerOpts};
 use townjump_keys::KeyPair;
 use townjump_lan::{LanConfig, ProbeTiming, Responder, find};
@@ -40,7 +38,7 @@ fn group_port() -> u16 {
     30_000 + (std::process::id() % 1000) as u16 * 20 + NEXT.fetch_add(1, Ordering::SeqCst)
 }
 
-fn setup(port: u16, start: ProbeStart) -> LanSetup {
+fn setup(port: u16) -> LanSetup {
     let config = LanConfig {
         port,
         ..LanConfig::default()
@@ -50,7 +48,6 @@ fn setup(port: u16, start: ProbeStart) -> LanSetup {
         enabled: true,
         config,
         timing,
-        start,
         ..Default::default()
     }
 }
@@ -94,7 +91,7 @@ async fn serving(
     port: u16,
     factory: &PeeroxideFactory,
 ) -> (PeeroxideDht, PeeroxideServer, Incoming, KeyPair) {
-    let dht = node(factory, setup(port, ProbeStart::Now)).await;
+    let dht = node(factory, setup(port)).await;
     let (server, incoming) = dht.create_server(ServerOpts::default()).expect("server");
     let key = key_pair(SEED);
     within(WAIT, "listen", server.listen(key.clone()))
@@ -156,7 +153,7 @@ async fn lan_wins_when_the_dht_has_no_nodes() {
     let _lan = LAN.lock().await;
     let port = group_port();
     let (srv_dht, _server, mut incoming, key) = serving(port, &lan_closed_factory()).await;
-    let client = node(&lan_closed_factory(), setup(port, ProbeStart::Quiet)).await;
+    let client = node(&lan_closed_factory(), setup(port)).await;
     within(WAIT, "bootstrap", client.node.ready())
         .await
         .expect("bootstrap");
@@ -186,13 +183,13 @@ async fn dht_wins_when_nobody_answers_on_the_lan() {
         lan_discovery: false,
         ..net.factory.clone()
     };
-    let server = node(&off, setup(port, ProbeStart::Now)).await;
+    let server = node(&off, setup(port)).await;
     let (srv, mut incoming) = server.create_server(ServerOpts::default()).expect("server");
     let key = key_pair(SEED);
     within(WAIT, "listen", srv.listen(key.clone()))
         .await
         .expect("listen");
-    let client = node(&net.factory, setup(port, ProbeStart::Now)).await;
+    let client = node(&net.factory, setup(port)).await;
     let (conn, _) = tokio::join!(
         within(
             WAIT,
@@ -215,7 +212,7 @@ async fn falls_back_to_the_dht_when_the_lan_reply_points_to_nobody() {
         lan_discovery: false,
         ..net.factory.clone()
     };
-    let server = node(&off, setup(port, ProbeStart::Now)).await;
+    let server = node(&off, setup(port)).await;
     let (srv, mut incoming) = server.create_server(ServerOpts::default()).expect("server");
     let key = key_pair(SEED);
     within(WAIT, "listen", srv.listen(key.clone()))
@@ -227,7 +224,7 @@ async fn falls_back_to_the_dht_when_the_lan_reply_points_to_nobody() {
     })
     .expect("fake responder");
     liar.register(peeroxide_dht::crypto::hash(&key.public_key), free_port());
-    let client = node(&net.factory, setup(port, ProbeStart::Now)).await;
+    let client = node(&net.factory, setup(port)).await;
     let (conn, _) = tokio::join!(
         within(
             WAIT,
@@ -243,7 +240,7 @@ async fn falls_back_to_the_dht_when_the_lan_reply_points_to_nobody() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fails_with_peer_not_found_when_both_paths_fail() {
     let _lan = LAN.lock().await;
-    let client = node(&empty_factory(), setup(group_port(), ProbeStart::Quiet)).await;
+    let client = node(&empty_factory(), setup(group_port())).await;
     let failed = within(WAIT, "connect", client.connect([7; 32], Default::default())).await;
     assert!(
         matches!(failed, Err(DhtError::PeerNotFound)),
@@ -277,7 +274,7 @@ async fn discovery_off_sends_no_probe() {
         lan_discovery: false,
         ..empty_factory()
     };
-    let client = node(&off, setup(port, ProbeStart::Now)).await;
+    let client = node(&off, setup(port)).await;
     let failed = within(WAIT, "connect", client.connect([8; 32], Default::default())).await;
     assert!(
         matches!(failed, Err(DhtError::PeerNotFound)),

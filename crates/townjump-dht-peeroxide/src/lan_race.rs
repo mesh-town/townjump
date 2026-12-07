@@ -1,77 +1,11 @@
 // JS: none (townjump extension): connect by key races the DHT path against a LAN multicast probe.
-// See also: dht.rs (`connect` calls `connect` here), node.rs (`Lan` responder, `table_size`), townjump-lan (probe protocol).
+// See also: dht.rs (`connect` calls `connect` here), node.rs (`Lan` responder), townjump-lan (probe protocol).
 use crate::error::{map_error, refused};
 use crate::node::Node;
 use peeroxide_dht::hyperdht::{ConnectOpts as ForkConnectOpts, HyperDhtError, PeerConnection};
-use std::future::{Future, pending};
+use std::future::Future;
 use std::net::SocketAddr;
-use std::time::Duration;
-use tokio::sync::Notify;
-use tokio::time::{Instant, sleep};
 use townjump_dht::DhtError;
-
-// Test seam; production uses `Now`.
-/// When the LAN probe of a `connect` starts. The rest of the race does not depend on the choice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) enum ProbeStart {
-    /// (a) At once.
-    Now,
-    /// (b) At once if the DHT table is known empty; while bootstrap runs — after `SILENCE` with the table still empty;
-    /// a table that fills means a live DHT: no probe until the DHT path fails.
-    Quiet,
-    /// (c) Only after the DHT path fails.
-    AfterFailure,
-}
-
-/// The variant in force: the probe starts at once. `Quiet` and `AfterFailure` stay for a later switch.
-pub(crate) const PROBE_START: ProbeStart = ProbeStart::Now;
-/// How long an empty table during bootstrap counts as silence.
-pub(crate) const SILENCE: Duration = Duration::from_secs(1);
-const POLL: Duration = Duration::from_millis(100);
-
-/// What the trigger looks at: the end of bootstrap and the routing table size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Table {
-    pub bootstrapped: bool,
-    pub size: usize,
-}
-
-/// Resolves when the probe should start; `failed` is notified when the DHT path fails.
-pub(crate) async fn wait_start<F, Fut>(mode: ProbeStart, mut table: F, failed: &Notify)
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Table>,
-{
-    match mode {
-        ProbeStart::Now => {}
-        ProbeStart::AfterFailure => failed.notified().await,
-        ProbeStart::Quiet => {
-            tokio::select! {
-                () = quiet(&mut table) => {}
-                () = failed.notified() => {}
-            }
-        }
-    }
-}
-
-async fn quiet<F, Fut>(table: &mut F)
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Table>,
-{
-    let begun = Instant::now();
-    loop {
-        let seen = table().await;
-        if seen.size > 0 {
-            return pending().await;
-        }
-        if seen.bootstrapped || begun.elapsed() >= SILENCE {
-            return;
-        }
-        sleep(POLL).await;
-    }
-}
 
 /// Connect by key: the DHT path (A) against the LAN probe (B); the first connection wins, the loser is dropped.
 /// An error is always A's; B's errors are `debug` lines. If A fails first, B is awaited to the end of its window,
@@ -87,16 +21,12 @@ pub(crate) async fn connect(
             .map_err(|f| f.error);
     }
     node.check_alive()?;
-    let failed = Notify::new();
-    let dht = async {
-        let result = Box::pin(dht_path(node, remote, opts)).await;
-        if result.is_err() {
-            failed.notify_one();
-        }
-        result
-    };
     // Boxed: the futures are large and the callers run on small test stacks.
-    race(Box::pin(dht), Box::pin(lan_path(node, remote, &failed))).await
+    race(
+        Box::pin(dht_path(node, remote, opts)),
+        Box::pin(lan_path(node, remote)),
+    )
+    .await
 }
 
 /// The LAN path dials the server directly, so it is skipped when the caller routes the connection explicitly:
@@ -145,19 +75,7 @@ pub(crate) fn failure_of(e: HyperDhtError) -> DhtFailure {
 }
 
 /// `None` at once when the node is destroyed: no probe leaves a node that is gone.
-pub(crate) async fn lan_path(
-    node: &Node,
-    remote: [u8; 32],
-    failed: &Notify,
-) -> Option<PeerConnection> {
-    alive(node)?;
-    let state = || async {
-        Table {
-            bootstrapped: node.bootstrap_done().await,
-            size: node.table_size().await,
-        }
-    };
-    wait_start(node.lan.setup.start, state, failed).await;
+pub(crate) async fn lan_path(node: &Node, remote: [u8; 32]) -> Option<PeerConnection> {
     alive(node)?;
     let target = peeroxide_dht::crypto::hash(&remote);
     let Some(addr) =

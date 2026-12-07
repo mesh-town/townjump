@@ -21,7 +21,7 @@ async fn relay_through_does_not_connect_over_the_lan() {
     let _lan = LAN.lock().await;
     let port = group_port();
     let (server, _s, _inc, key) = serving(port, &empty_factory()).await;
-    let client = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
+    let client = node(&empty_factory(), setup(port)).await;
     let result = within(
         WAIT,
         "connect",
@@ -40,7 +40,7 @@ async fn relay_through_sends_no_probe() {
     let _lan = LAN.lock().await;
     let port = group_port();
     let sniffer = sniffer(port);
-    let client = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
+    let client = node(&empty_factory(), setup(port)).await;
     let _ = within(WAIT, "connect", client.connect([8; 32], through_relay())).await;
     let mut buf = [0u8; 64];
     assert!(sniffer.recv(&mut buf).is_err(), "a probe was sent");
@@ -52,7 +52,7 @@ async fn local_connection_off_does_not_connect_over_the_lan() {
     let _lan = LAN.lock().await;
     let port = group_port();
     let (server, _s, _inc, key) = serving(port, &empty_factory()).await;
-    let client = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
+    let client = node(&empty_factory(), setup(port)).await;
     let opts = ConnectOpts {
         local_connection: false,
         ..Default::default()

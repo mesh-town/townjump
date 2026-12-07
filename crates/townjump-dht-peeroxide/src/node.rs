@@ -1,14 +1,12 @@
 // JS: `HyperDHT` state (defaultKeyPair, destroyed, ready, listening) — shared by the node and its servers.
 // See also: dht.rs (the `Dht` trait), server.rs (the server holds an `Arc<Node>`), factory.rs (`Node::start`).
 use crate::error::map_error;
-use crate::lan_race::{PROBE_START, ProbeStart};
 use crate::server::Shared;
 use crate::tunnels::Tunnels;
 use libudx::UdxRuntime;
 use peeroxide_dht::hyperdht::{self, HyperDhtConfig, HyperDhtError, HyperDhtHandle, ServerEvent};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
 use townjump_dht::DhtError;
@@ -38,9 +36,11 @@ pub(crate) struct LanSetup {
     pub enabled: bool,
     pub config: LanConfig,
     pub timing: ProbeTiming,
-    pub start: ProbeStart,
     /// Where the responder learns the host interfaces from (a substitute in tests).
     pub interfaces: InterfaceSource,
+    /// Test seam: `announce_on_lan` waits for a permit here before it registers.
+    #[cfg(test)]
+    pub gate: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Default for LanSetup {
@@ -49,8 +49,9 @@ impl Default for LanSetup {
             enabled: true,
             config: LanConfig::default(),
             timing: ProbeTiming::default(),
-            start: PROBE_START,
             interfaces: InterfaceSource::system(),
+            #[cfg(test)]
+            gate: None,
         }
     }
 }
@@ -192,19 +193,6 @@ impl Node {
     pub async fn ready(&self) -> Result<(), DhtError> {
         self.check_alive()?;
         self.handle.bootstrapped().await.map_err(map_error)
-    }
-
-    /// Routing table size (LAN probe trigger, lan_race.rs); a failed request counts as an empty table.
-    pub async fn table_size(&self) -> usize {
-        self.handle.table_size().await.unwrap_or(0)
-    }
-
-    /// Bootstrap finished — without waiting for it (`bootstrapped()` replies at once when it is done).
-    pub async fn bootstrap_done(&self) -> bool {
-        let wait = self.handle.bootstrapped();
-        tokio::time::timeout(Duration::from_millis(20), wait)
-            .await
-            .is_ok_and(|r| r.is_ok())
     }
 
     /// The `spawn` event channel is handed to the node's only server.

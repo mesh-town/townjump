@@ -11,7 +11,7 @@ use peeroxide_dht::rpc::DhtError as RpcError;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connect_fails_at_once_when_the_node_is_destroyed_meanwhile() {
     let _lan = LAN.lock().await;
-    let client = node(&lan_closed_factory(), setup(group_port(), ProbeStart::Now)).await;
+    let client = node(&lan_closed_factory(), setup(group_port())).await;
     let connecting = async {
         let result = client.connect([9; 32], Default::default()).await;
         (result, Instant::now())
@@ -40,9 +40,9 @@ async fn lan_path_after_destroy_sends_no_probe() {
     let _lan = LAN.lock().await;
     let port = group_port();
     let sniffer = sniffer(port);
-    let dht = node(&empty_factory(), setup(port, ProbeStart::Now)).await;
+    let dht = node(&empty_factory(), setup(port)).await;
     dht.destroy().await.expect("destroy");
-    let found = lan_path(&dht.node, [8; 32], &Notify::new()).await;
+    let found = lan_path(&dht.node, [8; 32]).await;
     assert!(found.is_none());
     let mut buf = [0u8; 64];
     assert!(
@@ -116,50 +116,4 @@ fn clone_of(e: &HyperDhtError) -> HyperDhtError {
         HyperDhtError::NoRelayNodes => HyperDhtError::NoRelayNodes,
         _ => HyperDhtError::PeerNotFound,
     }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn lan_path_of_a_destroyed_node_does_not_wait_for_the_start() {
-    let _lan = LAN.lock().await;
-    let dht = node(
-        &lan_closed_factory(),
-        setup(group_port(), ProbeStart::AfterFailure),
-    )
-    .await;
-    dht.destroy().await.expect("destroy");
-    let found = within(
-        Duration::from_secs(1),
-        "lan_path",
-        lan_path(&dht.node, [8; 32], &Notify::new()),
-    )
-    .await;
-    assert!(found.is_none());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn lan_path_after_a_destroy_during_the_wait_sends_no_probe() {
-    let _lan = LAN.lock().await;
-    let port = group_port();
-    let sniffer = sniffer(port);
-    let mut buf = [0u8; 64];
-    let control = ask(port, &key_pair(SEED)).await;
-    assert!(
-        control.is_none() && sniffer.recv(&mut buf).is_ok(),
-        "the sniffer must hear a control probe"
-    );
-    while sniffer.recv(&mut buf).is_ok() {}
-    let dht = node(&lan_closed_factory(), setup(port, ProbeStart::AfterFailure)).await;
-    let failed = Notify::new();
-    let waiting = within(WAIT, "lan_path", lan_path(&dht.node, [8; 32], &failed));
-    let destroying = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        dht.destroy().await.expect("destroy");
-        failed.notify_one();
-    };
-    let (found, ()) = tokio::join!(waiting, destroying);
-    assert!(found.is_none());
-    assert!(
-        sniffer.recv(&mut buf).is_err(),
-        "a probe was sent after the destroy"
-    );
 }
