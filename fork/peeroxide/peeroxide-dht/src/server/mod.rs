@@ -20,6 +20,8 @@ mod actor;
 mod actor_relay;
 mod conn;
 #[cfg(test)]
+mod conn_hold_tests;
+#[cfg(test)]
 mod fanout_tests;
 mod freeze;
 #[cfg(test)]
