@@ -96,6 +96,9 @@ fn scan_sync(root: &Path, dir: &str, budget: &Budget) -> io::Result<(Vec<Raw>, b
             continue;
         };
         let kind = FileType::from_raw_mode(st.st_mode);
+        // `st_mode` is u16 on macOS and u32 on Linux: the conversion is needed only on macOS.
+        #[allow(clippy::useless_conversion)]
+        let mode = u32::from(st.st_mode);
         out.push(Raw {
             name: name.to_string_lossy().into_owned(),
             is_dir: kind == FileType::Directory,
@@ -103,7 +106,7 @@ fn scan_sync(root: &Path, dir: &str, budget: &Budget) -> io::Result<(Vec<Raw>, b
             len: u64::try_from(st.st_size).unwrap_or(0),
             stat: Some(Stat {
                 len: u64::try_from(st.st_size).unwrap_or(0),
-                mode: u32::from(st.st_mode),
+                mode,
                 uid: st.st_uid,
                 gid: st.st_gid,
             }),
