@@ -9,7 +9,7 @@ fn row_matches_js_template() {
 
 #[test]
 fn page_substitutes_all_labels() {
-    let html = page("/x", "<tr>ROW</tr>", "<form>F</form>");
+    let html = page("/x", "<tr>ROW</tr>", "<form>F</form>", "");
     assert!(html.contains("<h1>Folder and Files: /x</h1>"));
     assert!(html.contains("<tr>ROW</tr>"));
     assert!(html.contains("<form>F</form>"));
@@ -19,7 +19,7 @@ fn page_substitutes_all_labels() {
 
 #[test]
 fn inserted_values_are_not_reparsed() {
-    let html = page("{{ROWS}}", "R", "");
+    let html = page("{{ROWS}}", "R", "", "");
     assert!(html.contains("Folder and Files: {{ROWS}}</h1>"));
 }
 
