@@ -100,6 +100,19 @@ fn keepalive_with(
     }
 }
 
+/// Length of each ping cycle between two re-announces, up to the round before the re-announce's
+/// own `Relays` question. The gap between two `SetRelays` also holds the announce itself (a
+/// network round trip, long on a slow host), which is not part of the retry step.
+fn cycle_periods(t: &Trace) -> Vec<u128> {
+    let asked: Vec<Instant> = t.relays.iter().map(|r| r.0).collect();
+    let end = |w: &[Instant]| {
+        let seen: Vec<_> = asked.iter().filter(|i| **i > w[0] && **i <= w[1]).collect();
+        Some(**seen.get(seen.len().checked_sub(2)?)? - w[0])
+    };
+    let periods = |c: Duration| c.as_millis() / PERIOD.as_millis();
+    t.sets.windows(2).filter_map(end).map(periods).collect()
+}
+
 fn gaps(sets: &[Instant]) -> Vec<Duration> {
     sets.windows(2).map(|w| w[1] - w[0]).collect()
 }
@@ -139,13 +152,13 @@ async fn backoff_doubles_up_to_a_minute() {
             relays: Some(vec![]),
             switch: None,
         };
-        let sets = retries(&pinger, script, 100, Duration::from_millis(4300)).await;
-        let got: Vec<u128> = gaps(&sets).iter().map(|g| g.as_millis() / 50).collect();
+        let t = trace(&pinger, script, 100, Duration::from_millis(5500)).await;
+        let got = cycle_periods(&t);
         assert!(got.len() >= 6, "only {} gaps: {got:?}", got.len());
         for (g, want) in got.iter().zip([2u128, 4, 8, 16, 20, 20]) {
             assert!(
                 *g >= want && *g <= want + 1,
-                "gap of {g} periods, want {want}: {got:?}"
+                "cycle of {g} periods, want {want}: {got:?}"
             );
         }
     })
@@ -217,11 +230,11 @@ async fn backoff_resets_once_three_relays_accept() {
             relays: Some(vec![]),
             switch: None,
         };
-        let sets = retries(&pinger, script, 100, Duration::from_millis(1500)).await;
-        let got: Vec<u128> = gaps(&sets).iter().map(|g| g.as_millis() / 50).collect();
-        assert!(got.len() >= 4, "gaps: {got:?}");
+        let t = trace(&pinger, script, 100, Duration::from_millis(1500)).await;
+        let got = cycle_periods(&t);
+        assert!(got.len() >= 4, "cycles: {got:?}");
         assert!(
-            got.iter().all(|g| *g <= 3),
+            got.iter().all(|g| *g <= 2),
             "the pause grew despite 3 accepted relays: {got:?}"
         );
     })
@@ -275,7 +288,13 @@ async fn backoff_gives_way_to_three_relays_set_elsewhere() {
             "only {} relay queries after the switch",
             late.len()
         );
-        let got: Vec<u128> = gaps(&late).iter().map(|g| g.as_millis() / 50).collect();
+        // The pause across a re-announce holds the announce itself: leave it out.
+        let got: Vec<u128> = late
+            .windows(2)
+            .filter(|w| !t.sets.iter().any(|s| *s > w[0] && *s <= w[1]))
+            .map(|w| (w[1] - w[0]).as_millis() / PERIOD.as_millis())
+            .collect();
+        assert!(!got.is_empty(), "no pause between relay queries");
         assert!(
             got.iter().all(|g| *g <= 2),
             "pause stayed long after three relays: {got:?}"
@@ -296,10 +315,10 @@ async fn one_or_two_relays_are_pinged_between_retries() {
             relays: Some(live),
             switch: None,
         };
-        let t = trace(&pinger, script, 100, Duration::from_millis(1000)).await;
+        let t = trace(&pinger, script, 100, Duration::from_millis(1500)).await;
         let mut checked = 0;
-        for w in t.sets.windows(2) {
-            let steps = ((w[1] - w[0]).as_millis() / 50) as usize;
+        for (w, steps) in t.sets.windows(2).zip(cycle_periods(&t)) {
+            let steps = steps as usize;
             if steps < 8 {
                 continue;
             }
@@ -314,7 +333,7 @@ async fn one_or_two_relays_are_pinged_between_retries() {
             );
             checked += 1;
         }
-        assert!(checked >= 1, "no step of 8 periods or more in 1 s");
+        assert!(checked >= 1, "no step of 8 periods or more in 1.5 s");
     })
     .await
 }
