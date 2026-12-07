@@ -26,7 +26,7 @@ use super::consts::{CMD_FIND_NODE, DRAIN_INTERVAL_MS, REFRESH_TICKS, TICK_INTERV
 use super::handle::DhtHandle;
 use super::nat_check::NatCheck;
 use super::node_adaptive::{adaptive_on, joins_network, node_address, start_mode};
-use super::node_bootstrap::{ResolvedBootstrap, split_bootstrap};
+use super::node_bootstrap::{ResolvedBootstrap, split_bootstrap, suggested_addr};
 use super::node_nat::NodeNat;
 use super::requests::{DeferredReply, StandaloneRequest, UserRequest};
 use super::types::{DhtConfig, DhtError, DhtMode};
@@ -66,6 +66,8 @@ pub(super) struct DhtNode {
     pub(super) bootstrap_unresolved: Vec<String>,
     /// Names that resolved once; resolved again by `top_up_from_bootstrap` after `RERESOLVE_INTERVAL`.
     pub(super) bootstrap_names: BootstrapNames,
+    /// `ip@host` strings whose IP joined the list unchecked; the first round pings it (silent: DNS).
+    pub(super) bootstrap_hinted: Vec<String>,
     pub(super) bootstrap_resolving: bool,
     /// Lets the background resolution ask this actor to ping a suggested IP.
     pub(super) cmd_tx_weak: mpsc::WeakUnboundedSender<DhtCommand>,
@@ -237,6 +239,10 @@ pub(super) async fn build_node(
     let (mode_tx, mode) = watch::channel(start_mode(&adaptive, &config, ephemeral, &node_address));
 
     let mut config = config;
+    let bootstrap_hinted: Vec<String> = (config.bootstrap.iter())
+        .filter(|s| suggested_addr(s).is_some())
+        .cloned()
+        .collect();
     let (resolved, bootstrap_unresolved, bootstrap_names) =
         split_bootstrap(&config.bootstrap).await;
     config.bootstrap = resolved;
@@ -274,6 +280,7 @@ pub(super) async fn build_node(
         deferred_reply_rx,
         bootstrap_unresolved,
         bootstrap_names,
+        bootstrap_hinted,
         bootstrap_resolving: false,
         cmd_tx_weak: cmd_tx.downgrade(),
         bootstrap_resolved_tx,

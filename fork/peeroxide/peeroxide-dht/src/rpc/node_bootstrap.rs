@@ -16,19 +16,29 @@ use super::node::DhtNode;
 /// Result of one name-resolution round: each raw bootstrap string with its `ip:port` form, if it resolved.
 pub(super) type ResolvedBootstrap = Vec<(String, Option<String>)>;
 
+/// The `ip:port` of an `ip@host:port` string whose IP is valid; the start path uses it at once.
+pub(super) fn suggested_addr(s: &str) -> Option<String> {
+    let (host, port) = parse_bootstrap_str(s)?;
+    let hinted = s[..s.rfind(':')?].contains('@');
+    (hinted && host.parse::<std::net::IpAddr>().is_ok()).then(|| format!("{host}:{port}"))
+}
+
 /// Splits `raw` into resolved `ip:port` strings, the strings that did not resolve (kept for a retry)
 /// and the host names that did resolve (kept to be resolved again later).
-/// Strings without a valid port can never resolve and are dropped. An `ip@host` string needs a ping
-/// of its IP, and no node runs yet: it waits in the unresolved list for the first query.
+/// Strings without a valid port can never resolve and are dropped. The IP of an `ip@host` string joins
+/// the list at once (start waits for no ping and no DNS); the first round of the running node checks it.
 pub(super) async fn split_bootstrap(raw: &[String]) -> (Vec<String>, Vec<String>, BootstrapNames) {
     let (mut resolved, mut unresolved) = (Vec::new(), Vec::new());
     let mut names = BootstrapNames::default();
-    let (hinted, plain): (Vec<String>, Vec<String>) = raw
-        .iter()
-        .cloned()
-        .partition(|s| s.contains('@') && parse_bootstrap_str(s).is_some());
-    unresolved.extend(hinted);
-    for (s, found) in resolve_each(&plain, silent_pinger()).await {
+    let mut found_all = Vec::with_capacity(raw.len());
+    for s in raw {
+        if let Some(addr) = suggested_addr(s) {
+            found_all.push((s.clone(), Some(addr)));
+        } else {
+            found_all.extend(resolve_each(std::slice::from_ref(s), silent_pinger()).await);
+        }
+    }
+    for (s, found) in found_all {
         match found {
             Some(addr) => {
                 if s == addr {
@@ -128,7 +138,10 @@ impl DhtNode {
             return;
         }
         let mut raw = self.bootstrap_unresolved.clone();
+        raw.extend(self.bootstrap_hinted.iter().cloned());
         raw.extend(self.bootstrap_names.due());
+        raw.sort();
+        raw.dedup();
         if raw.is_empty() {
             return;
         }
@@ -147,6 +160,7 @@ impl DhtNode {
         let mut any = false;
         for (raw, found) in done {
             let Some(addr) = found else { continue };
+            self.bootstrap_hinted.retain(|s| *s != raw);
             self.bootstrap_unresolved.retain(|s| *s != raw);
             any |= self.apply_resolved(&raw, addr);
         }
@@ -190,3 +204,7 @@ mod resolve_tests;
 #[cfg(test)]
 #[path = "node_bootstrap_rerun_tests.rs"]
 mod rerun_tests;
+
+#[cfg(test)]
+#[path = "node_bootstrap_hint_tests.rs"]
+mod hint_tests;

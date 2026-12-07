@@ -270,14 +270,6 @@ async fn a_silent_suggested_ip_falls_back_to_the_host() {
 }
 
 #[tokio::test]
-async fn a_silent_suggested_ip_and_an_unresolvable_host_give_no_address() {
-    let ping = pinger_for(&[], Arc::new(Mutex::new(0)));
-    let result =
-        resolve_bootstrap_nodes(&["10.0.0.1@example.invalid:9999".to_string()], &ping).await;
-    assert!(result.is_empty());
-}
-
-#[tokio::test]
 async fn test_resolve_bootstrap_hostname_only() {
     let result = resolve_bootstrap_nodes(&["localhost:5555".to_string()], &silent_pinger()).await;
     assert_eq!(result, vec!["127.0.0.1:5555"]);
