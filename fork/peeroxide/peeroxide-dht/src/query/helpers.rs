@@ -1,5 +1,8 @@
 //! Free helpers: DOWN_HINT encoding and bootstrap-string parsing.
 
+use std::future::Future;
+use std::pin::Pin;
+
 use super::*;
 
 /// Encode an IPv4 peer as 6 bytes (4 IP + 2 port LE) for DOWN_HINT payloads.
@@ -41,39 +44,46 @@ pub(crate) fn parse_bootstrap_str(s: &str) -> Option<(String, u16)> {
     Some((host.to_string(), port))
 }
 
+/// Pings `host:port` with the node's own request settings; true when the node answered.
+pub(crate) type Pinger =
+    Arc<dyn Fn(String, u16) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
+
+/// A pinger for the start path, where no node runs yet: nothing answers.
+pub(crate) fn silent_pinger() -> Pinger {
+    Arc::new(|_, _| Box::pin(async { false }))
+}
+
 /// Resolve bootstrap strings to `ip:port` form.
 ///
-/// For each entry, tries the suggested IP (before `@`) first. If absent or
-/// not a valid IP, falls back to async DNS resolution of the hostname.
-pub(crate) async fn resolve_bootstrap_nodes(raw: &[String]) -> Vec<String> {
+/// For `ip@host:port`, pings `ip:port` first; a node that answers gives the `ip`, a silent one
+/// sends the resolution to the host name (async DNS). Other entries are an IP or a name.
+// JS: dht-rpc/index.js `_resolveBootstrapNodes`
+pub(crate) async fn resolve_bootstrap_nodes(raw: &[String], ping: &Pinger) -> Vec<String> {
     let mut resolved = Vec::with_capacity(raw.len());
     for s in raw {
-        if let Some((host, port)) = resolve_one_bootstrap(s).await {
+        if let Some((host, port)) = resolve_one_bootstrap(s, ping).await {
             resolved.push(format!("{host}:{port}"));
         }
     }
     resolved
 }
 
-async fn resolve_one_bootstrap(s: &str) -> Option<(String, u16)> {
+async fn resolve_one_bootstrap(s: &str, ping: &Pinger) -> Option<(String, u16)> {
     let last_colon = s.rfind(':')?;
     let host_part = &s[..last_colon];
     let port: u16 = s[last_colon + 1..].parse().ok()?;
 
-    if let Some(at_pos) = host_part.find('@') {
-        let ip = &host_part[..at_pos];
-        let hostname = &host_part[at_pos + 1..];
-
-        if ip.parse::<std::net::IpAddr>().is_ok() {
-            return Some((ip.to_string(), port));
+    let Some(at_pos) = host_part.find('@') else {
+        if host_part.parse::<std::net::IpAddr>().is_ok() {
+            return Some((host_part.to_string(), port));
         }
-
-        dns_resolve(hostname, port).await
-    } else if host_part.parse::<std::net::IpAddr>().is_ok() {
-        Some((host_part.to_string(), port))
-    } else {
-        dns_resolve(host_part, port).await
+        return dns_resolve(host_part, port).await;
+    };
+    let ip = &host_part[..at_pos];
+    if ip.parse::<std::net::IpAddr>().is_ok() && ping(ip.to_string(), port).await {
+        return Some((ip.to_string(), port));
     }
+    dns_resolve(&host_part[at_pos + 1..], port).await
 }
 
 async fn dns_resolve(hostname: &str, port: u16) -> Option<(String, u16)> {

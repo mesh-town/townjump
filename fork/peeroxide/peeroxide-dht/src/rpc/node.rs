@@ -67,6 +67,8 @@ pub(super) struct DhtNode {
     /// Names that resolved once; resolved again by `top_up_from_bootstrap` after `RERESOLVE_INTERVAL`.
     pub(super) bootstrap_names: BootstrapNames,
     pub(super) bootstrap_resolving: bool,
+    /// Lets the background resolution ask this actor to ping a suggested IP.
+    pub(super) cmd_tx_weak: mpsc::WeakUnboundedSender<DhtCommand>,
     pub(super) bootstrap_resolved_tx: mpsc::UnboundedSender<ResolvedBootstrap>,
     pub(super) bootstrap_resolved_rx: mpsc::UnboundedReceiver<ResolvedBootstrap>,
 
@@ -273,6 +275,7 @@ pub(super) async fn build_node(
         bootstrap_unresolved,
         bootstrap_names,
         bootstrap_resolving: false,
+        cmd_tx_weak: cmd_tx.downgrade(),
         bootstrap_resolved_tx,
         bootstrap_resolved_rx,
         needs_id_update,
