@@ -28,6 +28,8 @@ mod freeze;
 mod freeze_tests;
 mod handle;
 mod handshake;
+#[cfg(test)]
+mod handshake_hold_tests;
 mod keepalive;
 #[cfg(test)]
 mod lan_dial_tests;

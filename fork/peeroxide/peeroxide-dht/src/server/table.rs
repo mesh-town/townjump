@@ -108,6 +108,11 @@ impl<T> Table<T> {
         slot.reply = reply;
     }
 
+    /// Drops the slot and its Noise key at once: a repeat of the message is `Fresh` again.
+    pub(super) fn forget(&mut self, id: u64) {
+        self.remove(id);
+    }
+
     /// Remembers the socket the reply leaves from, for repeats of the same Noise message.
     pub(super) fn set_via(&mut self, id: u64, socket: UdxSocket) {
         if let Some(slot) = self.slots.get_mut(&id) {

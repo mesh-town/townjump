@@ -119,3 +119,14 @@ pub(in crate::server) async fn raw_handshake_outcome(
     };
     client.handle.dht().request(params, &to.host, to.port).await
 }
+
+/// The server's Noise payload from a REPLY of [`raw_handshake_outcome`]; `nw` is the client's state
+/// from [`hello`].
+pub(in crate::server) fn reply_payload(
+    nw: &mut NoiseWrap,
+    reply: &crate::rpc::ResponseData,
+) -> NoisePayload {
+    let value = reply.value.as_deref().expect("reply carries a value");
+    let hs = crate::hyperdht_messages::decode_handshake_from_bytes(value).expect("handshake reply");
+    nw.recv(&hs.noise).expect("server payload")
+}

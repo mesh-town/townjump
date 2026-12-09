@@ -17,6 +17,7 @@ pub(super) use cluster::{
 };
 pub(super) use handshake::{
     hello, hello_relay, hello_with, raw_handshake, raw_handshake_outcome, raw_handshake_via,
+    reply_payload,
 };
 pub(super) use io::{echo, primary_port, roundtrip, settled_remote_address, sha256, within};
 pub(super) use serve::{Listening, Served, both_listen, serve, start};

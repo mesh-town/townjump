@@ -90,7 +90,15 @@ pub(super) async fn on_handshake(
         }
         Begin::Fresh(id) => id,
     };
-    let built = attempt(st, id, &hello, internal).await;
+    let built = match attempt(st, id, &hello, internal).await {
+        Ok(built) => built,
+        Err(Held) => {
+            // The client reads an empty relay list as "no punching needed" (JS replies anyway): stay silent.
+            st.table.forget(id);
+            let _ = reply_tx.send(None);
+            return;
+        }
+    };
     let noise_reply = built.as_ref().map(|b| b.noise_reply.clone());
     st.table.finish(id, noise_reply.clone());
     remember_via(st, id, &hello, built.as_ref());
@@ -140,14 +148,19 @@ fn remember_via(st: &mut State, id: u64, hello: &Hello, built: Option<&Built>) {
     st.table.set_via(id, via);
 }
 
+/// The handshake is held: no reply, nothing stored.
+struct Held;
+
 async fn attempt(
     st: &State,
     id: u64,
     hello: &Hello,
     internal: &UnboundedSender<Internal>,
-) -> Option<Built> {
-    let admitted = admit(st, hello)?;
-    respond(st, id, admitted, internal).await
+) -> Result<Option<Built>, Held> {
+    let Some(admitted) = admit(st, hello) else {
+        return Ok(None);
+    };
+    respond(st, id, admitted, internal, hello).await
 }
 
 /// Steps 2-4: are we listening for this target, does the Noise message
@@ -204,11 +217,15 @@ async fn respond(
     id: u64,
     adm: Admitted,
     internal: &UnboundedSender<Internal>,
-) -> Option<Built> {
+    hello: &Hello,
+) -> Result<Option<Built>, Held> {
     let error = reply_error(&adm.remote);
     let firewall = st.dht.firewalled().await.unwrap_or(FIREWALL_UNKNOWN);
     if error != ERROR_NONE {
-        return refuse(adm.nw, ours(st, id, error, firewall, adm.relay_through));
+        return Ok(refuse(
+            adm.nw,
+            ours(st, id, error, firewall, adm.relay_through),
+        ));
     }
     let our = st.dht.remote_address().await.ok().flatten();
     let same = same_host(
@@ -218,6 +235,14 @@ async fn respond(
         adm.direct,
     );
     let plan = plan(adm.remote.firewall, adm.direct, firewall);
+    if plan == Plan::Holepunch && st.relays().is_empty() {
+        tracing::debug!(
+            peer = %format!("{}:{}", hello.from.host, hello.from.port),
+            id,
+            "server: handshake held, relays not set"
+        );
+        return Err(Held);
+    }
     tracing::debug!(
         plan = ?plan,
         same_host = same,
@@ -231,19 +256,21 @@ async fn respond(
     );
     let remote_fw = adm.remote.firewall;
     let arrival = dial_from_arrival(plan, adm.direct).then(|| adm.arrived_on.clone());
-    let mut prep = prepare(st, plan, remote_fw, arrival)
+    let prep = prepare(st, plan, remote_fw, arrival)
         .await
-        .inspect_err(|e| tracing::debug!(err = %e, "server: sockets not ready"))
-        .ok()?;
+        .inspect_err(|e| tracing::debug!(err = %e, "server: sockets not ready"));
+    let Ok(mut prep) = prep else {
+        return Ok(None);
+    };
     if let Some(punch) = prep.punch.as_mut() {
         punch.lan_hosts = lan_hosts(same, &adm.remote.addresses4);
     }
     match wire(st, id, adm, plan, &mut prep, firewall, internal).await {
-        Ok(built) => Some(built),
+        Ok(built) => Ok(Some(built)),
         Err(e) => {
             tracing::debug!(err = %e, "server: handshake reply failed");
             prep.punch.take().into_iter().for_each(PunchState::destroy);
-            None
+            Ok(None)
         }
     }
 }
