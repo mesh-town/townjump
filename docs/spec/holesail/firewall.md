@@ -1,6 +1,7 @@
 # Private-mode firewall: when JS calls it and with what arguments
 
-Sources: `holesail-server/index.js:HolesailServer.start` (the predicate), `hyperdht/lib/server.js:Server` (the `firewall`
+Sources: `holesail-server/index.js:HolesailServer.start` (the predicate), `hyperdht/lib/server.js:Server` (the
+`firewall`
 field, `_onpeerhandshake`, `_addHandshake`, `_clearLater`). This is quirk 15 in [README.md](README.md). The peeroxide
 fork has to provide it: peeroxide 1.7.3 has no `firewall` callback.
 

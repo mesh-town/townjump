@@ -1,14 +1,18 @@
 # Server record in the DHT: publishing, reading, `--lookup`
 
-Sources: `holesail-server/index.js:HolesailServer.put`, `HolesailServer.get`, `holesail-client/index.js:HolesailClient.get`,
-`HolesailClient.ping`, `holesail/src/index.js:Holesail.lookup`. The layer below: `hyperdht/index.js:HyperDHT.mutablePut`,
+Sources: `holesail-server/index.js:HolesailServer.put`, `HolesailServer.get`,
+`holesail-client/index.js:HolesailClient.get`,
+`HolesailClient.ping`, `holesail/src/index.js:Holesail.lookup`. The layer below:
+`hyperdht/index.js:HyperDHT.mutablePut`,
 `HyperDHT.mutableGet`. This document is based on reading the code; behavior on a live network has not been verified.
 
 ## What is stored in the DHT
 
-One mutable record per server, signed with the server's Ed25519 key (`keyPair`, [connection-string.md](connection-string.md)):
+One mutable record per server, signed with the server's Ed25519 key (`keyPair`,
+[connection-string.md](connection-string.md)):
 
-- Address in the DHT: `target = blake2b-256(publicKey)` (32 bytes, `crypto_generichash` without a key). Records are looked
+- Address in the DHT: `target = blake2b-256(publicKey)` (32 bytes, `crypto_generichash` without a key). Records are
+  looked
   up by it on the nearest nodes.
 - Signature: it covers `(seq, value)`. The hyperdht layer signs and verifies (`Persistent.signMutable`,
   `Persistent.verifyMutable`); holesail does not call them.
@@ -96,7 +100,8 @@ Output and codes: [cli.md](cli.md) (the `--lookup` section), quirk 14. The algor
    - Arrays (`[]`, `[1]`) are returned as arrays. `{}` gives `{"protocol":"tcp"}`.
    - `Holesail.lookup` on a primitive record throws `TypeError` (`result.secure = …` in the class's strict mode).
    - `LookupRecord` must hold any JSON value, and the `--ping` output must match JS byte for byte.
-4. `lookup`: `result = ping(...) || {}`, then `result.secure = secure` (`true` or `undefined`). The "Private" mark in the
+4. `lookup`: `result = ping(...) || {}`, then `result.secure = secure` (`true` or `undefined`). The "Private" mark in
+   the
    output is the mark from the URL, NOT what attempt A or B found.
 5. The CLI prints the fields `host`, `port`, `protocol`, `secure`.
    - A missing record yields `{}` (an empty result). The "No record found…" branch does not fire; see [cli.md](cli.md).
