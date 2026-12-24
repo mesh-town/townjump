@@ -5,6 +5,9 @@ Source: `dht-rpc/index.js` (6.27.0): constructor (`opts.nodes`), `addNode`, `_ad
 Implemented in the fork (`peeroxide-dht`): `rpc/node_seeds.rs` (`seed_table`, `export`), `DhtConfig::nodes`,
 `DhtHandle::to_array`, `HyperDhtHandle::to_array`.
 
+The routing table holds the nodes a DHT node knows. A node starts ephemeral (it does not answer routing requests) or
+persistent; see [adaptive.md](adaptive.md).
+
 ## Seeding
 
 `opts.nodes` is an array of `{host, port}`. The constructor calls `addNode` for each entry before the bootstrap query:
