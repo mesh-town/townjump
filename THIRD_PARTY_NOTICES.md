@@ -25,5 +25,5 @@ written without access to any other implementation.
 
 ## Reference implementation (not included)
 
-The JavaScript Holesail 2.4.4 and its dependencies are the behavioural reference. They are not part of this
+The JavaScript Holesail 2.4.4 and its dependencies are the behavioral reference. They are not part of this
 repository; `interop/setup-js.sh` downloads them from npm into the ignored `.tmp/` directory for the interop tests only.

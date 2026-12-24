@@ -5,7 +5,7 @@ do not collide. For every channel below, `townjump --version` prints `2.4.4 (tow
 worked.
 
 All files are also listed on the [releases page](https://github.com/mesh-town/townjump/releases) with a
-`SHA256SUMS` file. Direct downloads without version in the name are at <https://mesh-town.github.io/townjump-dist/>
+`SHA256SUMS` file. Downloads without a version in the name are at <https://mesh-town.github.io/townjump-dist/>
 (`macos/`, `linux/`, `windows/`, `android/`).
 
 ## Homebrew (macOS)
@@ -44,13 +44,19 @@ On macOS, a downloaded unsigned binary may be quarantined by Gatekeeper; remove 
 
 ## Windows
 
-Run the installer `townjump-setup-<version>.exe` from the release; it is listed in `SHA256SUMS`. It
-needs administrator rights (Windows asks for them) and 64-bit Windows. It installs `townjump.exe` into
-`C:\Program Files\Townjump` and adds that directory to the system `PATH`; open a new terminal window afterwards.
-`townjump-setup-<version>.exe /S` installs silently. To update, run a newer installer. A winget package
-(`MeshTown.Townjump`) is under review; once it is accepted, `winget install MeshTown.Townjump` works too. To remove,
-use "Apps" (Installed apps) in the Windows settings or run `uninstall.exe` in the installation directory. The installer is not signed, so SmartScreen may show a warning: choose "More info", then
-"Run anyway", after checking the file against `SHA256SUMS`.
+Run the installer `townjump-setup-<version>.exe` from the release. It is listed in `SHA256SUMS`.
+
+- It needs 64-bit Windows and administrator rights (Windows asks for them).
+- It installs `townjump.exe` into `C:\Program Files\Townjump` and adds that directory to the system `PATH`. Open a new
+  terminal window afterwards.
+- `townjump-setup-<version>.exe /S` installs silently.
+- To update, run a newer installer.
+- To remove, use "Apps" (Installed apps) in the Windows settings or run `uninstall.exe` in the installation directory.
+- A winget package (`MeshTown.Townjump`) is under review. When it is accepted, `winget install MeshTown.Townjump` works
+  too.
+
+The installer is not signed, so SmartScreen may show a warning. Check the file against `SHA256SUMS`, then choose
+"More info" and "Run anyway".
 
 ## Debian and Ubuntu
 

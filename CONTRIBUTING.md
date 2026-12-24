@@ -2,7 +2,7 @@
 
 Bug reports, ideas and pull requests are welcome.
 
-## Licensing of contributions
+## Licensing
 
 townjump is distributed under AGPL-3.0-only (see [LICENSE](LICENSE)). Contributions are accepted under a
 different, more permissive license:

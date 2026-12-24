@@ -49,7 +49,7 @@ reach your service.
 | npm | `npm install -g townjump` or `npx townjump --live 3000` (needs Node.js 18+) |
 | From source | `cargo install --locked --path crates/townjump` (Rust 1.94+) |
 
-Verify downloads against `SHA256SUMS` of the release. All channels, updates and removal:
+Verify downloads against the release's `SHA256SUMS`. All channels, updates and removal:
 [docs/installing.md](docs/installing.md).
 
 ## Why a Rust port
@@ -73,8 +73,8 @@ Holesail is built on [HyperDHT](https://github.com/holepunchto/hyperdht), the di
    a hole through their NATs over UDP.
 3. **The data** flows between the peers: an end-to-end encrypted Noise stream over
    [UDX](https://github.com/holepunchto/udx-native), a reliable transport on top of UDP. DHT nodes only help the
-   peers find each other and exchange the handshake; they never see the traffic. If the hole punch fails, the stream
-   goes through a blind relay, which sees only encrypted bytes.
+   peers find each other and exchange the handshake; they never see the traffic.
+   If the hole punch fails, the stream goes through a blind relay, which sees only encrypted bytes.
 4. **The client** listens on a local port (`127.0.0.1:8989` by default) and forwards every TCP connection
    (or UDP datagram with `--udp`) to the server's local port.
 
@@ -108,8 +108,7 @@ townjump --help [filemanager] | --version
 | `--save-nodes <file>` | Keep the DHT routing table between runs (townjump only). |
 
 Run `townjump --help` for the full text. The help and all messages are byte-for-byte those of Holesail, so they say
-`holesail`. Options that exist only in townjump are marked in [docs/usage.md](docs/usage.md): `--safe-mode` for the
-file manager, `--save-nodes` to keep the DHT routing table between runs, and local network discovery.
+`holesail`. [docs/usage.md](docs/usage.md) marks the options that exist only in townjump.
 
 ### Private and public keys
 
@@ -126,8 +125,8 @@ and shares it; the other side opens the page in a browser. Details: [docs/usage.
 ## Compatibility with Holesail
 
 Keys and wire: a townjump server or client works with JavaScript `holesail` 2.4.4 in all four combinations, over TCP
-and UDP, with private and public keys. Command line: the same options, help text and exit codes, including the quirks
-of the original, so scripts written for `holesail` keep working. `--version` prints `2.4.4 (townjump <version>)`.
+and UDP, with private and public keys. Command line: the same options, help text and exit codes, including the original's
+quirks, so scripts written for `holesail` keep working. `--version` prints `2.4.4 (townjump <version>)`.
 Not supported: Holesail 3.x (a different connection string and wire header). What differs and what is measured:
 [docs/compatibility.md](docs/compatibility.md).
 

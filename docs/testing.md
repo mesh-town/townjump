@@ -25,8 +25,8 @@ cargo test -p townjump-dht-peeroxide -- --ignored
 cargo test -p townjump-testkit -- --ignored
 ```
 
-Each such test starts a JavaScript DHT test network (a bootstrap node plus four nodes on `127.0.0.1`); the public DHT is not
-touched. To use dependencies installed elsewhere, set `TOWNJUMP_JS_NM` to the `node_modules` directory:
+Each such test starts a JavaScript DHT test network: a bootstrap node plus four nodes on `127.0.0.1`. The public DHT is
+not touched. To use dependencies installed elsewhere, set `TOWNJUMP_JS_NM` to the `node_modules` directory:
 
 ```
 TOWNJUMP_JS_NM=/path/to/node_modules cargo test --workspace -- --ignored

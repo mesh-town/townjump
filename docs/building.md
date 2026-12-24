@@ -21,8 +21,6 @@ The workspace is `crates/*`. `fork/peeroxide` is a separate Cargo workspace pull
 cargo install --locked --path crates/townjump
 ```
 
-The crate is named `townjump`; the installed command is `townjump`.
-
 ## Checks used in CI
 
 ```

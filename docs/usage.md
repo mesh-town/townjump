@@ -55,9 +55,15 @@ townjump hs://s000... --port 5353      # client: listens on TCP and UDP 127.0.0.
 ```
 
 The server writes `"udp":"both"` and `"tagged":true` into its DHT record. A townjump client reads both and starts the
-mode by itself, so give the client no flag. Do not pass a plain `--udp` to a client of such a server: its streams have
-no tag, and the server closes them: the client ignores `--udp`, uses both and prints a notice. A client with `--tcp --udp` against a server that forwards only TCP or only UDP follows the server and prints a notice. `--tcp` alone changes nothing: TCP is the default.
-Against a server that writes `"udp":"both"` without `tagged`, the client needs `--tcp --udp`: without the flag it takes the record for plain UDP.
+mode by itself, so give the client no flag. Then:
+
+- A plain `--udp` on the client of such a server is ignored. The client uses both modes and prints a notice. (Plain
+  UDP streams have no tag, and the server closes them.)
+- A client with `--tcp --udp` against a server that forwards only TCP or only UDP follows the server and prints a
+  notice.
+- `--tcp` alone changes nothing: TCP is the default.
+- Against a server that writes `"udp":"both"` without `tagged`, the client needs `--tcp --udp`. Without the flag it takes
+  the record for plain UDP.
 
 Put the key first, or use `--connect <key>`. A flag before the key, as in `--tcp --udp <key>`, takes the key as its
 value, and townjump prints the general help. `--udp both` is the older spelling of the same mode and still works.
@@ -66,7 +72,7 @@ Every DHT stream starts with one tag byte: `0x01` for a TCP connection, `0x02` f
 bytes or UDP frames follow. The server reads the tag before it opens anything locally. It closes a stream that has no
 valid tag, or no tag within 30 seconds.
 
-Holesail does not send the tag. So a Holesail client cannot use a `--tcp --udp` server, and a townjump client of this mode cannot
+Holesail does not send the tag. So a Holesail client cannot use a `--tcp --udp` server, and a townjump client in this mode cannot
 use a Holesail server. The banner shows `TCP+UDP`, and both sides print this warning once in yellow, with or without `--log`:
 
 ```
@@ -102,12 +108,18 @@ browser. The page lists directories, downloads files and creates new folders and
 deletions or renames. Only the `admin` role (`--role admin`) can create folders. Without `--username` and `--password`
 the login is `admin` / `admin`.
 
-`--safe-mode` (townjump only) refuses to start without a non-default password and hardens the server: only `GET` and
-`POST` are accepted, `POST` from another origin and requests with an unexpected `Host` header are refused (which also
-blocks DNS-rebinding attacks), symbolic links that point outside the shared directory are hidden and refused,
-existing files are not overwritten, and listing pages are HTML-escaped. With `--safe-mode`, the page is reachable by
-IP address or a single-label or `.local` name only, not through a reverse proxy with a public domain name. The full
-rules are in [spec/holesail/filemanager.md](spec/holesail/filemanager.md).
+`--safe-mode` (townjump only) refuses to start without a non-default password and hardens the server:
+
+- Only `GET` and `POST` are accepted.
+- `POST` from another origin and requests with an unexpected `Host` header are refused. This also blocks DNS-rebinding
+  attacks.
+- Symbolic links that point outside the shared directory are hidden and refused.
+- Existing files are not overwritten.
+- Listing pages are HTML-escaped.
+- The page is reachable by IP address or a single-label or `.local` name only, not through a reverse proxy with a public
+  domain name.
+
+The full rules are in [spec/holesail/filemanager.md](spec/holesail/filemanager.md).
 
 Even without it, paths that escape the shared directory (`..`, `%2e%2e`) are refused with `403`, and the user name
 and password are compared in constant time.

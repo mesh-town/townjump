@@ -8,7 +8,7 @@ townjump follows JavaScript Holesail **2.4.4**. Holesail 3.x is not supported (s
   combinations, over TCP and UDP, with private and public keys. The test suite checks this against a local DHT test
   network and against reference vectors captured from the JavaScript implementation.
 - **Command line.** The same commands and options, the same help text and messages, the same exit codes. Even the
-  quirks of the original are kept, so that scripts written for `holesail` keep working: for example
+  original's quirks are kept, so that scripts written for `holesail` keep working: for example
   `--public=false` still means public, and `--live P --port Q` ignores `Q`. The list is in
   [spec/holesail/README.md](spec/holesail/README.md).
 - **`--version`** prints `2.4.4 (townjump <version>)`: the Holesail version this port follows, then the port's own
@@ -54,5 +54,4 @@ Measured on one long-distance path with a 220-250 ms round-trip time, plain UDX 
 
 On a single machine (loopback, 64 MiB transfers) townjump moves 28-32 MiB/s against 10-17 MiB/s for JavaScript.
 Opening a new connection takes about the same time as JavaScript on a repeat connection (about 1.5 s on such a
-path); the first, cold connection is slower (2.6-3.1 s against 1.9-2.6 s). Loss recovery was reworked recently;
-there are no published numbers for heavy packet loss yet.
+path); the first, cold connection is slower (2.6-3.1 s against 1.9-2.6 s). There are no published numbers for heavy packet loss yet.

@@ -23,7 +23,7 @@ The crate `townjump` exposes the `Holesail` type, a port of the JavaScript `Hole
 | `townjump-pipe` | Stream splicing: TCP and framed UDP. |
 | `townjump-logger` | The debug log and the channel for unhandled errors. |
 | `townjump-dht` | DHT network traits: the seam between the Holesail layer and an implementation (peeroxide or a mock). |
-| `townjump-dht-peeroxide` | Adapter of `townjump-dht` over the peeroxide fork; the only crate that sees the fork. |
+| `townjump-dht-peeroxide` | Adapter that implements `townjump-dht` over the peeroxide fork; the only crate that sees the fork. |
 | `townjump-lan` | Local network discovery of servers over IPv4 multicast. |
 | `townjump-filemanager` | The `--filemanager` web file manager (port of livefiles 1.1.0). |
 | `townjump-testkit` | Test support: reference-vector loader, mock DHT, shared conformance suite (dev-only). |
@@ -36,7 +36,7 @@ Beyond the JavaScript API, `townjump-dht` offers:
   to try in turn), `relay_addresses` (relay keys with addresses, reached without a DHT lookup) and a `holepunch`
   filter. `DhtConnection::relay_path` reports whether the data currently flows through a relay or directly.
 - **Direct connect.** `Dht::connect_direct` connects to a peer at a known IPv4 address of its DHT socket, without
-  bootstrap or a DHT lookup; `Dht::local_port` is the port of the node's own DHT socket.
+  bootstrap or a DHT lookup; `Dht::local_port` is the node's own DHT socket port.
 - **Connection details.** `DhtConnection::remote_addr` and `DhtConnection::rtt` give the peer's address and the
   smoothed round-trip time.
 - **Node mode.** `NodeMode::firewalled` tells whether the node considers itself behind a firewall.
