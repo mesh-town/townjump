@@ -14,8 +14,8 @@ stream, holepunching, mutable records as a network operation. One exception: a p
 from the fork ([firewall.md](firewall.md)).
 
 This document is self-contained: the rules are written out in full. Code citations look like `package/file:symbol`
-(no line numbers, since they drift). The source of truth is the npm package sources (`node_modules/<package>`) at the
-versions below, plus the captured CLI behavior ([cli-matrix.md](cli-matrix.md)).
+(no line numbers, since they drift). The source of truth is the package sources in `.tmp/npm-holesail/node_modules/<package>`
+at the versions below, plus the captured CLI behavior ([cli-matrix.md](cli-matrix.md)).
 
 ## Versions captured
 
@@ -62,8 +62,9 @@ versions below, plus the captured CLI behavior ([cli-matrix.md](cli-matrix.md)).
 - `minimist-vectors.json` (+ `minimist-vectors.mjs`) — 149 vectors "argv → minimist 1.2.8 result": 114 general cases
   and 35 special ones (12 `Object.prototype` names × 3 flag forms).
 - `keyderivation-vectors.json` (+ `.mjs`) — vectors "key → seed → public key → URL".
-- Comparison against JS, from a directory with `holesail` installed (`node_modules/holesail`):
-  `node -r <path>/mock-dht.cjs node_modules/holesail/src/bin/holesail.mjs <args>`.
+- Comparison against JS, from a directory with `holesail` installed (in the project:
+  `.tmp/npm-holesail/node_modules/holesail`):
+  `node -r <path>/mock-dht.cjs .tmp/npm-holesail/node_modules/holesail/src/bin/holesail.mjs <args>`.
 
 ## JS quirks reproduced as is
 
