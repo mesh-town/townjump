@@ -1,9 +1,9 @@
-# testvectors/probes-js — probes of the JS reference (contract clarifications; facts for the peeroxide fork)
+# Probes of the JS reference
 
-What it is: six short scripts (the first table) that run the real `holesail@2.4.4` (and its `hyperdht` facade)
+Six short scripts (the first table) that run the real `holesail@2.4.4` (and its `hyperdht` facade)
 and print JSON with what the library does on edge inputs where the spec and a guess diverged. `*.out.json` — the output
 captured once; the "Clarifications" sections of the spec `docs/spec/holesail/` rest on it. Five more `fork-*` probes
-(the second table, below) capture the behavior of the lower JS layers — `hyperdht`, `dht-rpc`, `udx-native` — for the peeroxide fork tasks.
+(the second table, below) capture the behavior of the lower JS layers (`hyperdht`, `dht-rpc`, `udx-native`) for the peeroxide fork.
 
 How to run (Node and a downloaded reference are needed: `interop/setup-js.sh` puts the packages into `.tmp/npm-holesail`):
 
@@ -23,12 +23,12 @@ and milliseconds (`newHyperDHT_ms`, `destroy_ms`) in `server-facade-dht`.
 | `ready-badkey.cjs` | key not in z32: `new Holesail` does not throw, `ready()` rejects with `Invalid character in base32 input` | `docs/spec/holesail/connection-string.md`, `client.md`; test `facade_tests.rs` |
 | `server-facade-dht.cjs` | `generateKeyPair` of `''`, `undefined`, `null`, `0` gives 32 random bytes; `new HyperDHT` is synchronous | `docs/spec/holesail/server.md` ("Empty seed" in "Notes from running JS"), tests `dht_tests.rs`, `server_tests.rs` |
 
-## Probes for the peeroxide fork (`fork-*`, figures as observed)
+## Probes for the peeroxide fork
 
 All run without a network: the script itself starts a testnet (a local DHT network) on 127.0.0.1; the reference is the same as above
 (`interop/setup-js.sh`, directory `.tmp/npm-holesail/node_modules`). A different `node_modules` directory is set by a variable:
 `NM` for `fork-connect-*`, `TOWNJUMP_JS_NM` for the others. The output is lines for human reading (`PROBE <what>: <value>` and so on),
-the probe checks nothing; run the same way: `node testvectors/probes-js/<name>`.
+the probe checks nothing. Run it the same way: `node testvectors/probes-js/<name>`.
 
 | File | What it proves (run and time) | What rests on it |
 |---|---|---|

@@ -1,14 +1,17 @@
-# interop/ — compatibility test harness Rust ↔ JS
+# Interop test harness
 
-Runs the real holesail CLIs (the JS 2.4.4 reference and the Rust binary) against each other on a **local testnet** of hyperdht
-on 127.0.0.1 and prints "scenario → ok/fail". The public DHT is not touched: both sides get only the testnet address as
+Runs the real holesail CLIs (the JS 2.4.4 reference and the Rust binary) against each other on a local HyperDHT testnet
+on 127.0.0.1. It prints "scenario → ok/fail". The public DHT is not touched: both sides get only the testnet address as
 bootstrap, from the `TOWNJUMP_BOOTSTRAP` variable.
 
-Terms. **testnet** — a bootstrap node and 4 ordinary DHT nodes in one node process. **A `client→server` pair** —
-which implementation sits on which side: `js→js`, `js→rust`, `rust→js`, `rust→rust`. **Echo** — a service on 127.0.0.1
-that returns everything it received (TCP and UDP); the holesail server forwards traffic to it, the test talks to
-the local port of the holesail client. **Private mode** — link `hs://s000<K>`, the server admits only a client with
-the same K; **public** — `hs://0000<z32-key>`, admits everyone.
+Terms:
+
+- **Testnet**: a bootstrap node and 4 ordinary DHT nodes in one Node.js process.
+- **`client→server` pair**: which implementation sits on which side: `js→js`, `js→rust`, `rust→js`, `rust→rust`.
+- **Echo**: a service on 127.0.0.1 that returns everything it receives (TCP and UDP). The holesail server forwards
+  traffic to it; the test talks to the local port of the holesail client.
+- **Private mode**: link `hs://s000<K>`. The server admits only a client with the same K.
+- **Public mode**: link `hs://0000<z32-key>`. The server admits everyone.
 
 ## Running
 
@@ -20,11 +23,16 @@ node interop/run.mjs --only udp,fw --client js    # some scenarios (id substring
 node interop/run.mjs --help
 ```
 
-Requires node v24 and the JS reference tree: `.tmp/npm-holesail/node_modules` (installed by `interop/setup-js.sh`;
-another location — `TOWNJUMP_JS_NM`). Exit code: 0 — no fail, 1 — some fail, 2 — startup error (no reference,
-testnet did not start); `--strict` counts skip as a failure too.
+Requires Node.js v24 and the JS reference tree `.tmp/npm-holesail/node_modules` (installed by `interop/setup-js.sh`; set
+`TOWNJUMP_JS_NM` for another location). Exit codes:
 
-Output (time in seconds; the lines without data below are an example too):
+- 0: no failure.
+- 1: some scenario failed.
+- 2: startup error (no reference tree, testnet did not start).
+
+`--strict` counts a skip as a failure too.
+
+Output (times in seconds; the numbers below are an example):
 
 ```
 harness: client→server; testnet 127.0.0.1:60260 (4 nodes); JS …/node_modules; Rust none; logs …/.tmp/interop-out
@@ -36,14 +44,14 @@ skip  js→rust   (9 scenarios)           no Rust binary: --rust-bin or TOWNJUMP
 total: 9 ok, 0 fail, 27 skip
 ```
 
-Logs of every process — `.tmp/interop-out/<client>-to-<server>.<scenario>.{server,client}.log` (the directory
-is recreated on every run). Two runs in a row give the same result: ports are fresh each time, keys are random,
-all processes are stopped at the end (and on Ctrl-C).
+Logs of every process: `.tmp/interop-out/<client>-to-<server>.<scenario>.{server,client}.log` (the directory
+is recreated on every run). Two runs in a row give the same result: ports are fresh each time, keys are random, and
+all processes stop at the end (and on Ctrl-C).
 
 ## Scenarios
 
-Each runs with any pair; the client connects by the `hs://…` link from the server banner, `--udp` is not passed to the client
-(the protocol is taken from the DHT record).
+Each scenario runs with any pair. The client connects by the `hs://…` link from the server banner. It gets no `--udp`
+flag: the protocol comes from the DHT record.
 
 | id | what it checks |
 |---|---|
@@ -65,15 +73,19 @@ milliseconds. Self-check of the harness: `node interop/run.mjs --client js --ser
 ## How Rust is plugged in
 
 The Rust side is the same CLI with the same argv (`--live`, `--key`, `--public`, `--udp`, `--port`, `--log`, the link
-as a positional argument) and the variable `TOWNJUMP_BOOTSTRAP=host:port[,host:port…]`. The binary is looked up as:
-`--rust-bin`, `TOWNJUMP_BIN`, then `$CARGO_TARGET_DIR/{release,debug}/<name>` and
-`target/{release,debug}/<name>`, where `<name>` is the `name` of the first `[[bin]]` in `crates/townjump/Cargo.toml` (`townjump`); it is run directly or through the wrapper from `TOWNJUMP_RUN_WRAPPER`. The harness reads the CLI output:
-the banner (`hs://…`), the lines `Server listening on key`, `Proxy listening on 127.0.0.1:<port>`, the DEBUG line
-`Incoming connection received from` (the server is started with `--log 0`, the client with `--log 1`) — the format is as in JS
-(`docs/spec/holesail/server.md`, "Server log messages").
+as a positional argument) and the variable `TOWNJUMP_BOOTSTRAP=host:port[,host:port…]`.
+
+The harness looks for the binary in this order: `--rust-bin`, `TOWNJUMP_BIN`, `$CARGO_TARGET_DIR/{release,debug}/<name>`,
+`target/{release,debug}/<name>`. Here `<name>` is the `name` of the first `[[bin]]` in `crates/townjump/Cargo.toml`
+(`townjump`). It runs the binary directly or through the wrapper from `TOWNJUMP_RUN_WRAPPER`.
+
+The harness reads the CLI output: the banner (`hs://…`), the lines `Server listening on key` and
+`Proxy listening on 127.0.0.1:<port>`, and the DEBUG line `Incoming connection received from` (the server starts with
+`--log 0`, the client with `--log 1`). The format is the same as in JS (`docs/spec/holesail/server.md`,
+"Server log messages").
 
 To check the Rust-side launch path without a Rust binary: `node interop/run.mjs --rust-bin interop/js/js-as-rust.cjs` —
-a fake "binary" runs the JS CLI inside; all 4 pairs must be ok.
+a fake "binary" runs the JS CLI inside. All 4 pairs must be ok.
 
 ## Files
 
@@ -95,6 +107,10 @@ Helper tests: `node --test 'interop/lib/*.test.mjs'` (including the `udpTruncate
 
 ## What the harness does not do
 
-The public network (the same scenarios without the testnet); a Rust node as a DHT node for JS; several simultaneous TCP
-or UDP senders; empty datagrams (datagrams over 2048 bytes — scenario `udp-truncate`);
-`--filemanager`, `--lookup`. Note: on localhost the client is always OPEN (see `INTEROP_JS_FIREWALL` in `interop/js/bootstrap-env.cjs`).
+- The public network (the same scenarios without the testnet).
+- A Rust node as a DHT node for JS.
+- Several simultaneous TCP or UDP senders.
+- Empty datagrams. (Datagrams over 2048 bytes are the scenario `udp-truncate`.)
+- `--filemanager` and `--lookup`.
+
+On localhost the client is always OPEN (see `INTEROP_JS_FIREWALL` in `interop/js/bootstrap-env.cjs`).

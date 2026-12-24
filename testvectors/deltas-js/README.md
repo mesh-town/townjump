@@ -1,4 +1,4 @@
-# deltas-js — capturing wire changes from JS
+# Wire-change capture scripts
 
 The scripts that captured the vectors of `docs/spec/deltas.md` (the table "change → vector → how to capture
 from JS" at the end): `plugin.js` — `NS_PLUGIN` and the PLUGIN request encodings; `udxcap.js` — empty MESSAGE and

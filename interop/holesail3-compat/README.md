@@ -1,15 +1,20 @@
-# interop/holesail3-compat — compatibility probe holesail 3.0 ↔ 2.4.4
+# Holesail 3.0 compatibility probe
 
-What it is: a one-off probe: do holesail 3.0 (branch `3.0`, `holesail-client` and
-`holesail-server` 3.0.0-dev.0) and the 2.4.4 reference understand each other. The harness is separate from the `interop/run.mjs` matrix: it starts its own testnet on
-127.0.0.1 (the public DHT is not touched), runs the pairs "server 3.0 ← client 2.4.4" and "server 2.4.4 ← client 3.0", stops
-its own processes by PID. Success — 1000 bytes through the TCP tunnel to the local echo came back equal.
+This probe checks whether holesail 3.0 (branch `3.0`, `holesail-client` and `holesail-server` 3.0.0-dev.0) and the
+2.4.4 reference understand each other. It is separate from the `interop/run.mjs` matrix.
 
-What it proves (the result is in `result.txt`; ports, keys and milliseconds change between runs): the controls
-3.0↔3.0 and 2.4.4↔2.4.4 are ok; the two sides are incompatible. The 2.4.4 client does not parse the `hs_…` string of server 3.0
-(`Invalid character in base32 input`), the 3.0 client does not accept the `hs://…` of server 2.4.4 (`Invalid invite format`), and at
-the wire level 3.0 expects a 33-byte header (capability and mode) that 2.4.4 does not have. The decision "the reference is
-2.4.4" rests on this: the probe result is in `result.txt`.
+The probe starts its own testnet on 127.0.0.1 (the public DHT is not touched) and runs the pairs "server 3.0 ← client
+2.4.4" and "server 2.4.4 ← client 3.0". It stops its own processes by PID. A pair succeeds when 1000 bytes sent through
+the TCP tunnel to the local echo come back equal.
+
+## Result
+
+The result is in `result.txt`; ports, keys and milliseconds change between runs. The controls 3.0↔3.0 and
+2.4.4↔2.4.4 are ok. The two versions are incompatible:
+
+- The 2.4.4 client does not parse the `hs_…` string of server 3.0 (`Invalid character in base32 input`).
+- The 3.0 client does not accept the `hs://…` string of server 2.4.4 (`Invalid invite format`).
+- At the wire level, 3.0 expects a 33-byte header (capability and mode) that 2.4.4 does not have.
 
 | File | What |
 |---|---|
@@ -20,8 +25,8 @@ the wire level 3.0 expects a 33-byte header (capability and mode) that 2.4.4 doe
 
 ## How to run
 
-Requires node v24, the 2.4.4 reference in `.tmp/npm-holesail` (`interop/setup-js.sh`) and the 3.0 tree in `.tmp/holesail-3.0`
-at the commit that was tested:
+Requires Node.js v24, the 2.4.4 reference in `.tmp/npm-holesail` (`interop/setup-js.sh`) and the 3.0 tree in
+`.tmp/holesail-3.0` at the tested commit:
 
 ```
 git clone --branch 3.0 https://github.com/holesail/holesail .tmp/holesail-3.0
@@ -30,5 +35,4 @@ git -C .tmp/holesail-3.0 checkout 5ae1a420d82161c142da1a1d82324f44ad67182b
 node interop/holesail3-compat/compat.mjs
 ```
 
-Process logs and a fresh `result.txt` are written to `.tmp/holesail3-compat-out/` (the directory is recreated on start).
-Paths in the scripts are computed from their location.
+Process logs and a fresh `result.txt` are written to `.tmp/holesail3-compat-out/` (the directory is recreated on start). The scripts compute their paths from their own location.

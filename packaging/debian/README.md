@@ -10,9 +10,10 @@ hard-float ARMv7 binary). The package contains:
 
 There is no service: townjump is started by hand (or by your own unit).
 
-Base address: `https://mesh-town.github.io/townjump-dist/linux/debian`; the apt repository lives in the `linux/debian/`
-directory of the `mesh-town/townjump-dist` repository (published with the secret `DIST_DEPLOY_KEY`; the other files of
-that repository are left alone).
+Base address: `https://mesh-town.github.io/townjump-dist/linux/debian`.
+
+The apt repository lives in the `linux/debian/` directory of the `mesh-town/townjump-dist` repository. It is published
+with the secret `DIST_DEPLOY_KEY`; the other files of that repository are left alone.
 
 ## Install
 
@@ -35,7 +36,7 @@ sudo apt remove townjump                # `purge` is the same: the package has n
 townjump --help
 ```
 
-`--help` lists the server and client modes (share a local port and get a key; connect with a key).
+`--help` lists the server mode (share a local port and get a key) and the client mode (connect with a key).
 
 ## How it is built
 

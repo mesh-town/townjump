@@ -14,8 +14,8 @@ The arguments after the image name are the CLI arguments (see the project README
 `/usr/bin/townjump`, the default command is `--help`. `HOME` and the working directory are `/data`, a volume: mount one
 to keep keys and state, for example `-v townjump-data:/data`.
 
-The container needs no special network mode to join the public DHT: the default bridge/NAT network is enough (checked
-with Apple `container`; the Docker host network was not measured). `--network host` is only expected to matter for LAN
+The container needs no special network mode to join the public DHT: the default bridge/NAT network is enough (tested
+with Apple `container`, not with the Docker host network). `--network host` is expected to matter only for LAN
 discovery, which uses multicast and does not cross a bridge.
 
 ## Build the context by hand

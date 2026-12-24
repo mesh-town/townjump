@@ -1,12 +1,13 @@
 # Packaging
 
-Packaging of townjump: prebuilt binaries on GitHub Releases, a Homebrew
-formula (own tap), a Windows installer with a winget manifest, and
-package feeds for Debian, OpenWrt and Keenetic. A release tag (`v<version>`, equal to `version` in the root
-`Cargo.toml`) starts everything; the Homebrew formula and the Windows
-installer install the binaries of that release, they do not build from source.
-The Debian, OpenWrt and Keenetic feeds repack the static musl binaries of the
-release; they do not build from source.
+Packaging of townjump: prebuilt binaries on GitHub Releases, a Homebrew formula (own tap), a Windows installer with a
+winget manifest, and package feeds for Debian, OpenWrt and Keenetic.
+
+A release tag (`v<version>`, equal to `version` in the root `Cargo.toml`) starts everything. Nothing here builds from
+source:
+
+- The Homebrew formula and the Windows installer install the release binaries.
+- The Debian, OpenWrt and Keenetic feeds repack the static musl binaries of the release.
 
 ## Release
 
@@ -31,22 +32,20 @@ Targets: macOS (arm64, x86_64), Linux musl (x86_64, aarch64, armv7 hard and
 soft float, mipsel, mips), Android (`aarch64-linux-android`, bionic build with
 a pinned NDK, for Termux) and Windows (`x86_64-pc-windows-msvc`).
 
-Dry run: start `release` by hand (`workflow_dispatch`, input `publish` is
-`false` by default). It reads the version from `Cargo.toml`, builds every
-target (including MIPS, armv7 and the MSVC build) and the Windows installer.
-It does not create a release and runs none of the publishing jobs (`publish`,
-`tap`, `winget`, `deb`, `openwrt-feed`, `keenetic-feed`, `dist`,
-`container-image`): they run only for a `v*` tag, and for a manual run only
-with `publish` enabled. The Android binary is not executed there (foreign
-architecture); only its ELF header is checked.
+Dry run: start `release` by hand (`workflow_dispatch`, input `publish` is `false` by default). It reads the version
+from `Cargo.toml`, builds every target (including MIPS, armv7 and the MSVC build) and the Windows installer.
 
-npm only: when the release was published without this workflow (its assets
-uploaded by hand, for example while no macOS runner is available), start
-`release` by hand with `npm_only` enabled. It skips every build and the other
-publishing jobs and runs only `npm`, which takes the assets of the existing
-GitHub release `v<version>` (version from `Cargo.toml` of the chosen ref).
-npm trusted publishing is bound to this workflow file, so npm cannot be
-published from another one.
+It does not create a release and runs none of the publishing jobs (`publish`, `tap`, `winget`, `deb`,
+`openwrt-feed`, `keenetic-feed`, `dist`, `container-image`). They run only for a `v*` tag, and for a manual run only
+with `publish` enabled. The Android binary is not executed there (foreign architecture); only its ELF header is
+checked.
+
+npm only: when the release was published without this workflow (its assets uploaded by hand, for example while no
+macOS runner is available), start `release` by hand with `npm_only` enabled. It skips every build and the other
+publishing jobs and runs only `npm`. That job takes the assets of the existing GitHub release `v<version>` (version
+from `Cargo.toml` of the chosen ref).
+
+npm trusted publishing is bound to this workflow file, so npm cannot be published from another one.
 
 Settings (repository variable and secrets; an empty secret skips the step
 with a `::notice::`, it does not fail the release):
@@ -64,7 +63,7 @@ with a `::notice::`, it does not fail the release):
 `check-dist.yml` runs the script tests, the manifest schema check and the
 Homebrew checks on every change under `packaging/`, `scripts/dist/` and the
 release workflows. New package jobs go after the marker comment at the end of
-`release.yml`; the list of release assets is one function in `publish.sh`.
+`release.yml`; the release asset list is one function in `publish.sh`.
 
 ## Where the feeds live
 
@@ -97,7 +96,7 @@ macOS architecture (arm64 or x86_64) and verifies it against
    `scripts/dist/brew-check.sh --install <dir> 1.2.3` (install, test, uninstall).
 4. Users: `brew install mesh-town/macos/townjump`.
 
-homebrew-core is not used: the formula lives in the own tap only.
+homebrew-core is not used: the formula lives in the project's own tap only.
 
 ## Windows installer
 
@@ -142,6 +141,6 @@ scripts/dist/winget.sh render <version> townjump-setup-<version>.exe <out>
 ## OpenWrt
 
 OpenWrt gets a signed package feed built without the SDK (`openwrt/feed/build_feed.py`, `.ipk` and `.apk`); see
-`openwrt/README.md`. Keenetic (Entware) has its own feed, see `keenetic/README.md`.
+`openwrt/README.md`. The package is not submitted to `openwrt/packages`.
 
-The package is served from its own signed feed; it is not submitted to `openwrt/packages`.
+Keenetic (Entware) has its own feed, see `keenetic/README.md`.

@@ -41,7 +41,7 @@ Windows: download `windows/townjump-setup.exe` and run it, or take `windows/town
 
 ## Verify
 
-Download `SHA256SUMS` and check a file against it, from the folder that holds the downloaded file's path:
+Download `SHA256SUMS` and check a file against it, from the folder that holds the downloaded file:
 
     curl -fsSLO https://mesh-town.github.io/townjump-dist/SHA256SUMS
     grep ' linux/townjump-linux-x86_64.tar.gz$' SHA256SUMS

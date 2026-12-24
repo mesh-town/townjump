@@ -1,8 +1,8 @@
 # Publication keys
 
 Everything that is signed or pushed during a release uses keys generated once by `scripts/dist/gen-keys.sh <dir>`.
-The directory must be outside any git repository, or inside one that git ignores for every secret file name; the script refuses otherwise. Secret keys are kept only there and in
-GitHub Actions secrets, never in this tree.
+The directory must be outside any git repository, or inside one that git ignores for every secret file name; the script
+refuses otherwise. Secret keys are kept only there and in GitHub Actions secrets, never in this tree.
 
 | Purpose | Format | Secret (file in the key directory) | Public half in this tree |
 |---|---|---|---|
@@ -21,9 +21,13 @@ armored), `townjump-apt.rev` (a revocation certificate) and `fingerprints.txt`.
 scripts/dist/install-public-keys.sh <key-dir>
 ```
 
-The script first checks every public key against its secret key: for apt and OpenWrt it signs test data with the secret key and
-verifies it with the public one, for apk it compares the public key derived from the secret key. One mismatch aborts
-it before anything is copied. Then it places the three public files above. Commit them; the builders read them from there.
+The script first checks every public key against its secret key:
+
+- For apt and opkg it signs test data with the secret key and verifies it with the public one.
+- For apk it compares the public key derived from the secret key.
+
+One mismatch aborts the script before anything is copied. Then it places the three public files above. Commit them; the
+builders read them from there.
 
 ## Check a fingerprint
 
