@@ -1,8 +1,21 @@
 # Specification of the holesail 2.4.4 layer on top of HyperDHT
 
-What the Rust version must reproduce 1:1: the `holesail` CLI, the `holesail-server` and `holesail-client` libraries, bridging TCP/UDP to a DHT stream, the private/public modes, the `hs://…` connection string, the metadata record in the DHT, the firewall behavior. Everything below the layer "DHT node, Noise handshake, UDX stream, holepunching, mutable records as a network operation" belongs to the peeroxide fork and is not described here (except one place where holesail requires a function from it — [firewall.md](firewall.md)).
+The Rust version must reproduce 1:1:
+- the `holesail` CLI;
+- the `holesail-server` and `holesail-client` libraries;
+- bridging TCP/UDP to a DHT stream;
+- the private/public modes;
+- the `hs://…` connection string;
+- the metadata record in the DHT;
+- the firewall behavior.
 
-This document is self-contained: the rules are written out in full, and code citations look like `package/file:symbol` (no line numbers, since they drift). The source of truth is the package sources in `.tmp/npm-holesail/node_modules/<package>` at the versions below, plus the captured CLI behavior ([cli-matrix.md](cli-matrix.md)).
+Everything below this layer belongs to the peeroxide fork and is not described here: DHT node, Noise handshake, UDX
+stream, holepunching, mutable records as a network operation. One exception: a place where holesail requires a function
+from the fork ([firewall.md](firewall.md)).
+
+This document is self-contained: the rules are written out in full. Code citations look like `package/file:symbol`
+(no line numbers, since they drift). The source of truth is the npm package sources (`node_modules/<package>`) at the
+versions below, plus the captured CLI behavior ([cli-matrix.md](cli-matrix.md)).
 
 ## Versions captured
 
@@ -35,16 +48,27 @@ This document is self-contained: the rules are written out in full, and code cit
 
 ## Reproduction artifacts (`testvectors/holesail-cli/`)
 
-- `mock-dht.cjs` — a `node -r` preloader: replaces `hyperdht` with a stub and writes a trace of DHT calls to the file `$MOCK_TRACE`; the network is not opened. Controls: `MOCK_RANDOM_HEX` (replaces `randomBytes`), `MOCK_RECORD_FOR` (`*` or the hex of a public key) and `MOCK_RECORD` (the DHT record text), `MOCK_FAKE_CONN` (imitates an incoming connection).
-- `run-matrix.mjs` — runs ~100 cases `[id, args, {env, wait, pre}]`, waits for output to go quiet, sends SIGINT, writes `cli-matrix.json` (exact stdout/stderr bytes with ANSI, trace, code). `node run-matrix.mjs <id prefix>` — a subset into `cli-matrix.part.json`.
-- `cli-matrix.json` — the captured reference; `show.mjs` — a compact viewer; `gen-matrix-md.mjs` — builds [cli-matrix.md](cli-matrix.md).
-- `minimist-vectors.json` (+ `minimist-vectors.mjs`) — 149 vectors "argv → minimist 1.2.8 result" (114 general cases and 35 — 12 `Object.prototype` names × 3 flag forms).
+- `mock-dht.cjs` — a `node -r` preloader. It replaces `hyperdht` with a stub and writes a trace of DHT calls to the file
+  `$MOCK_TRACE`. The network is not opened. Controls:
+  - `MOCK_RANDOM_HEX` replaces `randomBytes`;
+  - `MOCK_RECORD_FOR` is `*` or the hex of a public key;
+  - `MOCK_RECORD` is the DHT record text;
+  - `MOCK_FAKE_CONN` imitates an incoming connection.
+- `run-matrix.mjs` — runs ~100 cases `[id, args, {env, wait, pre}]`, waits for output to go quiet, sends SIGINT and
+  writes `cli-matrix.json` (exact stdout/stderr bytes with ANSI, trace, code). `node run-matrix.mjs <id prefix>` runs a
+  subset and writes `cli-matrix.part.json`.
+- `cli-matrix.json` — the captured reference. `show.mjs` — a compact viewer. `gen-matrix-md.mjs` — builds
+  [cli-matrix.md](cli-matrix.md).
+- `minimist-vectors.json` (+ `minimist-vectors.mjs`) — 149 vectors "argv → minimist 1.2.8 result": 114 general cases
+  and 35 special ones (12 `Object.prototype` names × 3 flag forms).
 - `keyderivation-vectors.json` (+ `.mjs`) — vectors "key → seed → public key → URL".
-- Running the comparison against JS: `node -r <path>/mock-dht.cjs .tmp/npm-holesail/node_modules/holesail/src/bin/holesail.mjs <args>` from a directory with `holesail` installed (in the project — `.tmp/npm-holesail/node_modules/holesail`).
+- Comparison against JS, from a directory with `holesail` installed (`node_modules/holesail`):
+  `node -r <path>/mock-dht.cjs node_modules/holesail/src/bin/holesail.mjs <args>`.
 
 ## JS quirks reproduced as is
 
-The quirks are numbered; the other files refer to them by number. Quirks 1–8 and 10–14 are reproduced 1:1 and marked in code and tests; quirk 9 is an intentional deviation: the first 8 characters of the secret, the rest as asterisks.
+The quirks are numbered; the other files refer to them by number. Quirks 1–8 and 10–14 are reproduced 1:1 and marked in
+code and tests. Quirk 9 is an intentional deviation: the first 8 characters of the secret, the rest as asterisks.
 
 | № | Quirk | Where described |
 |---|---|---|
@@ -66,4 +90,11 @@ The quirks are numbered; the other files refer to them by number. Quirks 1–8 a
 
 ## Not verified by running
 
-Without a network, the layer was verified by reading the code only: the real timings of `listen`/`connect`, real data transfer, behavior on disconnect, filemanager behavior over HTTP. An end-to-end run (JS server ← Rust client, and Rust server ← JS client, on peeroxide) covers the basic exchange; private mode and UDP are not covered by it. Anything marked "per the source" in the text is not confirmed by running.
+Without a network, the layer was verified by reading the code only. This covers:
+- the real timings of `listen`/`connect`;
+- real data transfer;
+- behavior on disconnect;
+- filemanager behavior over HTTP.
+
+An end-to-end run (JS server ← Rust client, and Rust server ← JS client, on peeroxide) covers the basic exchange.
+Private mode and UDP are not covered by it. Anything marked "per the source" in the text is not confirmed by running.
