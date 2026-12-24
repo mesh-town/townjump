@@ -28,7 +28,7 @@ and milliseconds (`newHyperDHT_ms`, `destroy_ms`) in `server-facade-dht`.
 All run without a network: the script itself starts a testnet (a local DHT network) on 127.0.0.1; the reference is the same as above
 (`interop/setup-js.sh`, directory `.tmp/npm-holesail/node_modules`). A different `node_modules` directory is set by a variable:
 `NM` for `fork-connect-*`, `TOWNJUMP_JS_NM` for the others. The output is lines for human reading (`PROBE <what>: <value>` and so on),
-the probe checks nothing. Run it the same way: `node testvectors/probes-js/<name>`.
+the probe checks nothing. The figures in the table are as observed. Run it the same way: `node testvectors/probes-js/<name>`.
 
 | File | What it proves (run and time) | What rests on it |
 |---|---|---|

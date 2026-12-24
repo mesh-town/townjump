@@ -6,8 +6,9 @@ The vectors are captured by the Node scripts in `testvectors/gen/` on the JS tre
 **Regeneration:** `node testvectors/gen/all.mjs` (about 90 seconds; network only on 127.0.0.1).
 
 **Determinism check:** run the generator twice into two copies of the directory and compare them with
-`git diff --no-index`. The result must be empty: the generator uses no randomness and no time. The module tree is found
-relative to the script location (`gen/lib.mjs`: `.tmp/npm-holesail/node_modules`).
+`git diff --no-index`. The result must be empty: the generator uses no randomness and no time. Put the copies in
+`.tmp/`, with symlinks to the module tree. Two full runs gave byte-identical `testvectors/` directories. The module
+tree is found relative to the script location (`gen/lib.mjs`: `.tmp/npm-holesail/node_modules`).
 
 **Timings** are written rounded to 100 ms, or not written at all (only boolean outcomes of series). Rust tests compare
 moments with a fixed tolerance of ±50 ms.

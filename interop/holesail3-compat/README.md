@@ -16,6 +16,8 @@ The result is in `result.txt`; ports, keys and milliseconds change between runs.
 - The 3.0 client does not accept the `hs://…` string of server 2.4.4 (`Invalid invite format`).
 - At the wire level, 3.0 expects a 33-byte header (capability and mode) that 2.4.4 does not have.
 
+This is why the reference version is 2.4.4.
+
 | File | What |
 |---|---|
 | `compat.mjs` | entry point: testnet, echo, servers and clients of both versions, scenarios S0/S0b (controls), A1–A2, B1–B3 |
@@ -35,4 +37,5 @@ git -C .tmp/holesail-3.0 checkout 5ae1a420d82161c142da1a1d82324f44ad67182b
 node interop/holesail3-compat/compat.mjs
 ```
 
-Process logs and a fresh `result.txt` are written to `.tmp/holesail3-compat-out/` (the directory is recreated on start). The scripts compute their paths from their own location.
+Process logs and a fresh `result.txt` are written to `.tmp/holesail3-compat-out/` (the directory is recreated on start).
+The scripts compute their paths from their own location.

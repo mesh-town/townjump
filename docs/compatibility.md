@@ -54,4 +54,5 @@ Measured on one long-distance path with a 220-250 ms round-trip time, plain UDX 
 
 On a single machine (loopback, 64 MiB transfers) townjump moves 28-32 MiB/s against 10-17 MiB/s for JavaScript.
 Opening a new connection takes about the same time as JavaScript on a repeat connection (about 1.5 s on such a
-path); the first, cold connection is slower (2.6-3.1 s against 1.9-2.6 s). There are no published numbers for heavy packet loss yet.
+path); the first, cold connection is slower (2.6-3.1 s against 1.9-2.6 s).
+There are no published numbers for heavy packet loss yet.
