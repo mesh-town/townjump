@@ -343,6 +343,10 @@ mod life_tests;
 #[path = "punch_rebind_tests.rs"]
 mod rebind_tests;
 
+#[cfg(all(test, unix))]
+#[path = "punch_random_tests.rs"]
+mod random_tests;
+
 #[cfg(test)]
 #[path = "punch_nat_tests.rs"]
 mod nat_tests;

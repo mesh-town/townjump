@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 const ID: u64 = 1;
 const CLIENT_ID: u32 = 4242;
 
-fn run_child(scenario: &str) {
+pub(super) fn run_child(scenario: &str) {
     let exe = std::env::current_exe().expect("current_exe");
     let out = std::process::Command::new("sh")
         .args(["-c", "ulimit -n 4096 2>/dev/null; exec \"$0\" \"$@\""])
@@ -206,6 +206,7 @@ async fn c2_child() {
     match scenario.as_str() {
         "follow" => follow_scenario().await,
         "once" => once_scenario().await,
+        "random" => crate::server::punch::random_tests::birthday_scenario().await,
         other => panic!("unknown C2_SCENARIO {other}"),
     }
 }
