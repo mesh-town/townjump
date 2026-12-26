@@ -7,7 +7,9 @@ use tokio::sync::mpsc;
 use super::*;
 use crate::holepuncher::Holepuncher;
 use crate::hyperdht_messages::PEER_HOLEPUNCH;
-use crate::hyperdht_messages::{FIREWALL_UNKNOWN, HolepunchPayload, MODE_FROM_RELAY, RelayInfo};
+use crate::hyperdht_messages::{
+    FIREWALL_CONSISTENT, FIREWALL_UNKNOWN, HolepunchPayload, MODE_FROM_RELAY, RelayInfo,
+};
 use crate::messages::Ipv4Peer;
 use crate::rpc::UserRequestParams;
 use crate::rpc::{DhtConfig, DhtHandle};
@@ -168,6 +170,7 @@ async fn a_punch_round_still_sees_the_sampled_addresses() {
         panic!("expected a reply");
     };
     let reply = client.decrypt(&bytes).expect("decrypt");
+    assert_eq!(reply.firewall, FIREWALL_CONSISTENT);
     let addresses = reply.addresses.unwrap_or_default();
     assert!(
         !addresses.is_empty(),
