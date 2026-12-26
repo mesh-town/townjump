@@ -18,6 +18,7 @@ fn state(round: u64) -> PunchState {
     PunchState {
         puncher: None,
         punch_addrs: vec![peer("10.0.0.2", 4000)],
+        firewall: FIREWALL_UNKNOWN,
         sampling: None,
         secure: Some(SecurePayload::new(SECRET)),
         round,
@@ -64,15 +65,7 @@ fn relay_info() -> Vec<RelayInfo> {
 
 fn run(st: &mut PunchState, msg: &HolepunchMessage, from: &Ipv4Peer) -> Round {
     let client = peer("203.0.113.5", 6000);
-    round(
-        st,
-        msg,
-        from,
-        &client,
-        &relay_info(),
-        FIREWALL_UNKNOWN,
-        None,
-    )
+    round(st, msg, from, &client, &relay_info(), None)
 }
 
 fn reply_of(round: Round) -> HolepunchPayload {
@@ -254,15 +247,7 @@ async fn ping_events(
     let mut payload = client_payload(0, 1, false);
     payload.remote_address = remote_address;
     let msg = message(&client, &payload);
-    round(
-        &mut st,
-        &msg,
-        &relay(),
-        &client_peer,
-        &relay_info(),
-        FIREWALL_CONSISTENT,
-        None,
-    );
+    round(&mut st, &msg, &relay(), &client_peer, &relay_info(), None);
     let ev = tokio::time::timeout(wait, rx.recv()).await.ok().flatten();
     st.destroy();
     (ev, puzzle_port)

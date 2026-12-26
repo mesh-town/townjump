@@ -24,7 +24,7 @@ use crate::hyperdht::{
     Freeze, HyperDhtError, HyperDhtHandle, KeyPair, PeerConnection, RelayAddress, RelayPaired,
     ServerEvent,
 };
-use crate::hyperdht_messages::{FIREWALL_UNKNOWN, HolepunchMessage, RelayInfo};
+use crate::hyperdht_messages::{HolepunchMessage, RelayInfo};
 use crate::messages::Ipv4Peer;
 
 /// How often deadlines of pending connections are checked.
@@ -263,22 +263,13 @@ async fn on_holepunch(
     from: &Ipv4Peer,
     peer_address: &Ipv4Peer,
 ) -> Option<Vec<u8>> {
-    let firewall = st.dht.firewalled().await.unwrap_or(FIREWALL_UNKNOWN);
     let relays = st.relays();
     let filter = st.opts.holepunch.clone();
     let punch = match st.table.get_mut(msg.id) {
         Some(pending) => pending.punch.as_mut()?,
         None => &mut st.relayed.get_mut(&msg.id)?.punch,
     };
-    let round = punch::round(
-        punch,
-        msg,
-        from,
-        peer_address,
-        &relays,
-        firewall,
-        filter.as_ref(),
-    );
+    let round = punch::round(punch, msg, from, peer_address, &relays, filter.as_ref());
     let now = Instant::now();
     match round {
         Round::Silent => None,

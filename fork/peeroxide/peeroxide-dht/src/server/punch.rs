@@ -12,7 +12,9 @@ use super::conn::{FollowStream, follow_frames};
 use super::reply::{abort_payload, round_payload};
 use crate::holepuncher::{HolepunchEvent, Holepuncher, SampleProgress};
 use crate::hyperdht::{HolepunchFilter, HolepunchInput, HyperDhtError, HyperDhtHandle};
-use crate::hyperdht_messages::{ERROR_NONE, HolepunchMessage, HolepunchPayload, RelayInfo};
+use crate::hyperdht_messages::{
+    ERROR_NONE, FIREWALL_UNKNOWN, HolepunchMessage, HolepunchPayload, RelayInfo,
+};
 use crate::messages::Ipv4Peer;
 use crate::nat::Nat;
 use crate::secure_payload::SecurePayload;
@@ -29,6 +31,8 @@ pub(super) struct PunchState {
     /// Reflexive samples of the puzzle: payload `addresses` (JS `p.nat.addresses`);
     /// the handshake adds interface addresses to them.
     pub(super) punch_addrs: Vec<Ipv4Peer>,
+    /// NAT type of the puzzle socket as a round last saw it: the running puzzle owns its NAT.
+    firewall: u64,
     /// Progress of the background NAT sampler; `None` when nothing samples in the background.
     pub(super) sampling: Option<watch::Receiver<SampleProgress>>,
     /// Round payload cipher; known only after the Noise handshake is final (`arm`).
@@ -148,6 +152,7 @@ impl PunchState {
         Self {
             puncher: Some(puncher),
             punch_addrs,
+            firewall: FIREWALL_UNKNOWN,
             sampling: None,
             secure: None,
             round: 0,
@@ -232,6 +237,13 @@ impl PunchState {
         })
     }
 
+    /// Takes the NAT type from the puzzle while it is still here (JS `p.nat.firewall`).
+    fn note_firewall(&mut self) {
+        if let Some(puncher) = self.puncher.as_ref() {
+            self.firewall = puncher.nat.firewall;
+        }
+    }
+
     /// Runs the puzzle in its own task when the client punches; `true` = started now.
     fn start_punch(&mut self, remote_punching: bool) -> bool {
         if !remote_punching {
@@ -274,7 +286,6 @@ pub(super) fn round(
     from: &Ipv4Peer,
     peer_address: &Ipv4Peer,
     relays: &[RelayInfo],
-    firewall: u64,
     filter: Option<&HolepunchFilter>,
 ) -> Round {
     let Some((remote, token)) = st.open(&msg.payload, &peer_address.host) else {
@@ -292,11 +303,12 @@ pub(super) fn round(
     if st.vetoed(&remote, filter) {
         return st.abort(remote.round);
     }
+    st.note_firewall();
     let started = st.start_punch(remote.punching);
     let addresses = st.punch_addrs.clone();
     let payload = round_payload(
         ERROR_NONE,
-        firewall,
+        st.firewall,
         st.round,
         st.punching,
         addresses,
@@ -330,3 +342,7 @@ mod life_tests;
 #[cfg(all(test, unix))]
 #[path = "punch_rebind_tests.rs"]
 mod rebind_tests;
+
+#[cfg(test)]
+#[path = "punch_nat_tests.rs"]
+mod nat_tests;

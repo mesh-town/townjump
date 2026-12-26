@@ -56,15 +56,7 @@ fn run(st: &mut PunchState, punching: bool, filter: Option<&HolepunchFilter>) ->
         peer_address: client.clone(),
     };
     let from = relay.relay_address.clone();
-    round(
-        st,
-        &message(punching),
-        &from,
-        &client,
-        &[relay],
-        FIREWALL_UNKNOWN,
-        filter,
-    )
+    round(st, &message(punching), &from, &client, &[relay], filter)
 }
 
 #[tokio::test]

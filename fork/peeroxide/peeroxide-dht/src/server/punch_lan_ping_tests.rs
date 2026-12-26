@@ -124,7 +124,6 @@ fn run_round(st: &mut PunchState, client: &Ipv4Peer, punching: bool) {
         &relay,
         client,
         &relays,
-        FIREWALL_UNKNOWN,
         None,
     );
     assert!(matches!(r, Round::Reply { .. }), "round must answer");

@@ -162,7 +162,6 @@ async fn a_punch_round_still_sees_the_sampled_addresses() {
         &peer("198.51.100.1", 49737),
         &peer("203.0.113.5", 6000),
         &relays,
-        FIREWALL_UNKNOWN,
         None,
     );
     let Round::Reply { bytes, .. } = answer else {
