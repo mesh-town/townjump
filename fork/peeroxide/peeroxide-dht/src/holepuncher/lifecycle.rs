@@ -19,6 +19,7 @@ impl Holepuncher {
         self.destroyed = true;
         self.punching = false;
         self.sockets.clear();
+        self.release_random_place();
         self.samples = None;
         self.nat.destroy();
         for h in self.recv_tasks.drain(..) {

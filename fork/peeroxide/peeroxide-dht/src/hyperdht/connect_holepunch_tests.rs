@@ -214,6 +214,8 @@ async fn the_cancelled_probe_request_is_not_retried() {
 #[derive(Clone)]
 struct FinalReply {
     error: u64,
+    /// NAT type of the peer in every reply.
+    firewall: u64,
     punching: Option<bool>,
     addresses: Option<Vec<Ipv4Peer>>,
     /// Answer the final request with a bare 1-byte packet (no reply): the peer's probe arrives instead.
@@ -224,6 +226,7 @@ impl Default for FinalReply {
     fn default() -> Self {
         Self {
             error: ERROR_NONE,
+            firewall: FIREWALL_CONSISTENT,
             punching: None,
             byte_instead: false,
             addresses: Some(vec![Ipv4Peer {
@@ -252,7 +255,7 @@ fn relay_reply(request: &Datagram, final_reply: &FinalReply) -> Option<Vec<u8>> 
         } else {
             ERROR_NONE
         },
-        firewall: FIREWALL_CONSISTENT,
+        firewall: final_reply.firewall,
         round: asked.round,
         connected: false,
         punching: final_reply.punching.unwrap_or(asked.punching),
@@ -387,3 +390,6 @@ fn holepunch_records_to_in_samples_full_when_it_differs_from_peer_address() {
 
 #[path = "connect_holepunch_final_tests.rs"]
 mod final_reply;
+
+#[path = "connect_holepunch_limit_tests.rs"]
+mod limit;

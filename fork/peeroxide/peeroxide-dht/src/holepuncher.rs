@@ -79,15 +79,21 @@ pub struct Holepuncher {
     /// Pongs from the background sampler (`start_background_sampling`);
     /// drained into `nat` by `absorb_samples` / `analyze`. Dropping it aborts the pings at once.
     pub(crate) samples: Option<mpsc::UnboundedReceiver<(Ipv4Peer, Ipv4Peer)>>,
+
+    /// The place in the count of random punches of the node; `None` = not counted.
+    random: Option<RandomPlace>,
 }
 
 mod addresses;
 mod lifecycle;
 mod probes;
+mod random_limit;
 mod recv_adapter;
 mod sampling;
 
 pub use addresses::match_address;
+use random_limit::RandomPlace;
+pub(crate) use random_limit::RandomPunches;
 use recv_adapter::spawn_recv_adapter_for_socket;
 pub(crate) use sampling::SampleProgress;
 
@@ -124,6 +130,7 @@ impl Holepuncher {
             connected_flag,
             recv_tasks: recv_task.into_iter().collect(),
             samples: None,
+            random: None,
         })
     }
 
@@ -216,6 +223,18 @@ impl Holepuncher {
     }
 
     pub async fn punch(&mut self, pool: &SocketPool, runtime: &libudx::UdxRuntime) -> bool {
+        let replaced = self.replaced_signal();
+        let started = tokio::select! {
+            // First, so that a replaced punch opens no sockets. Its task destroys the puncher.
+            biased;
+            () = replaced.notified() => true,
+            started = self.punch_by_nat(pool, runtime) => started,
+        };
+        self.release_random_place();
+        started
+    }
+
+    async fn punch_by_nat(&mut self, pool: &SocketPool, runtime: &libudx::UdxRuntime) -> bool {
         if self.done() || self.remote_addresses.is_empty() {
             return false;
         }

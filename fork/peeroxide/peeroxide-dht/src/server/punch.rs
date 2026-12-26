@@ -45,6 +45,8 @@ pub(super) struct PunchState {
     follow: Option<FollowStream>,
     /// Private hosts of a client behind our own address, probed on every round (`punch_lan`).
     pub(super) lan_hosts: Vec<String>,
+    /// A relay serves this handshake too (JS `h.relayToken`).
+    pub(super) relayed: bool,
 }
 
 /// What the actor does with the answer of one round.
@@ -71,6 +73,7 @@ pub(super) async fn setup(
         .map_err(|e| HyperDhtError::StreamEstablishment(format!("holepunch socket: {e}")))?;
     // JS holepuncher.js:20: the sampler runs in the background; a round takes its result.
     let sampling = puncher.start_watched_sampling(dht.dht());
+    puncher.count_random_punches(&dht.random_punches);
     match socket_and_port(&puncher).await {
         Ok((socket, port)) => {
             let mut state = PunchState::new(puncher, Vec::new());
@@ -160,6 +163,7 @@ impl PunchState {
             stop: None,
             follow: None,
             lan_hosts: Vec::new(),
+            relayed: false,
         }
     }
 
@@ -278,8 +282,9 @@ pub(super) fn fast_ping_target(
     (nat.is_settled() && ours.contains(remote)).then(|| peer_address.clone())
 }
 
-/// One PEER_HOLEPUNCH round (JS 516-639). `analyze` and TRY_LATER are left out: the actor waits
-/// for the sampler before the round (`punch_sampling`), and the round takes the samples found so far.
+/// One PEER_HOLEPUNCH round (JS 516-639). `analyze` is left out: the actor waits for the
+/// sampler before the round (`punch_sampling`), and the round takes the samples found so far.
+/// TRY_LATER is in `punch_limit`.
 pub(super) fn round(
     st: &mut PunchState,
     msg: &HolepunchMessage,
@@ -304,6 +309,9 @@ pub(super) fn round(
         return st.abort(remote.round);
     }
     st.note_firewall();
+    if !st.has_place(remote.punching) {
+        return st.try_later(&remote, is_relay.then_some(token));
+    }
     let started = st.start_punch(remote.punching);
     let addresses = st.punch_addrs.clone();
     let payload = round_payload(
@@ -326,6 +334,9 @@ pub(super) fn round(
 
 #[path = "punch_sampling.rs"]
 pub(super) mod sampling;
+
+#[path = "punch_limit.rs"]
+mod limit;
 
 #[cfg(test)]
 #[path = "punch_tests.rs"]
@@ -350,3 +361,7 @@ mod random_tests;
 #[cfg(test)]
 #[path = "punch_nat_tests.rs"]
 mod nat_tests;
+
+#[cfg(test)]
+#[path = "punch_limit_tests.rs"]
+mod limit_tests;

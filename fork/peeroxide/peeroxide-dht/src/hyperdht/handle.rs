@@ -7,6 +7,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use libudx::UdxSocket;
 
+use crate::holepuncher::RandomPunches;
 use crate::messages::Ipv4Peer;
 use crate::persistent::PersistentStats;
 use crate::router::{ForwardEntry, Router};
@@ -43,6 +44,8 @@ pub struct HyperDhtHandle {
     pub(crate) reuse: Reuse,
     /// Applied to every UDX stream the node turns into a connection.
     pub(crate) limits: NodeLimits,
+    /// Random punches that the node runs for its callers.
+    pub(crate) random_punches: RandomPunches,
 }
 
 impl HyperDhtHandle {

@@ -266,8 +266,17 @@ async fn on_holepunch(
     let relays = st.relays();
     let filter = st.opts.holepunch.clone();
     let punch = match st.table.get_mut(msg.id) {
-        Some(pending) => pending.punch.as_mut()?,
-        None => &mut st.relayed.get_mut(&msg.id)?.punch,
+        Some(pending) => {
+            let relayed = pending.relay.is_some();
+            let punch = pending.punch.as_mut()?;
+            punch.relayed = relayed;
+            punch
+        }
+        None => {
+            let punch = &mut st.relayed.get_mut(&msg.id)?.punch;
+            punch.relayed = true;
+            punch
+        }
     };
     let round = punch::round(punch, msg, from, peer_address, &relays, filter.as_ref());
     let now = Instant::now();
@@ -285,3 +294,7 @@ async fn on_holepunch(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "actor_limit_tests.rs"]
+mod limit_tests;

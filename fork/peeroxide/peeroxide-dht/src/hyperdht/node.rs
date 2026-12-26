@@ -92,6 +92,7 @@ pub async fn spawn(
         freezers: Arc::new(Mutex::new(Vec::new())),
         reuse,
         limits,
+        random_punches: Default::default(),
     };
     Ok((join, handle, server_rx))
 }

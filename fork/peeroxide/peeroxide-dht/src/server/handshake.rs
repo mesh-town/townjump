@@ -313,6 +313,7 @@ async fn wire(
     let noise = nw.finalize()?;
     if let Some(punch) = prep.punch.as_mut() {
         punch.arm(noise.holepunch_secret);
+        punch.punch_for(noise.remote_public_key);
     }
     let socket = prep.socket.clone();
     let reusable = remote.udx.as_ref().is_some_and(|u| u.reusable_socket);
