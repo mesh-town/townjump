@@ -204,6 +204,18 @@ async fn a_new_call_of_the_same_client_takes_the_place() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_punch_replaced_before_it_starts_ends_at_once() {
+    let node = RandomPunches::default();
+    let mut old = server_for(&node, 1).await;
+    let mut new = server_for(&node, 1).await;
+    // No await between the rounds: the task of the old punch did not run yet.
+    assert_eq!(refusal(punch(&mut old)), ERROR_NONE);
+    assert_eq!(refusal(punch(&mut new)), ERROR_NONE);
+    run_puzzle().await;
+    assert!(stopped(&old) && !stopped(&new));
+}
+
+#[tokio::test(start_paused = true)]
 async fn another_client_is_told_to_try_later() {
     let node = RandomPunches::default();
     let mut first = server_for(&node, 1).await;
