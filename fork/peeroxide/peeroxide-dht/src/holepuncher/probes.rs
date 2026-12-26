@@ -41,20 +41,14 @@ impl Holepuncher {
         self.auto_destroy();
     }
 
-    pub(super) async fn random_probes(&mut self, remote_addr: &Ipv4Peer) {
+    /// Probes random ports of the hosts of a peer behind a random NAT.
+    pub(super) async fn random_probes(&mut self) {
         for _ in 0..1750 {
             if !self.punching {
                 break;
             }
 
-            let port = random_port();
-            let target: SocketAddr = match format!("{}:{port}", remote_addr.host).parse() {
-                Ok(a) => a,
-                Err(_) => continue,
-            };
-            if let Some(socket) = self.sockets.first() {
-                let _ = socket.send_holepunch(target, false);
-            }
+            self.random_step();
 
             if self.punching {
                 sleep(Duration::from_millis(20)).await;
@@ -62,6 +56,28 @@ impl Holepuncher {
         }
 
         self.auto_destroy();
+    }
+
+    fn random_step(&self) {
+        let Some(socket) = self.sockets.first() else {
+            return;
+        };
+        for host in self.probe_targets() {
+            let target = format!("{host}:{}", self.probe_port()).parse::<SocketAddr>();
+            if let Ok(target) = target {
+                let _ = socket.send_holepunch(target, false);
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    fn probe_port(&self) -> u16 {
+        random_port()
+    }
+
+    #[cfg(test)]
+    fn probe_port(&self) -> u16 {
+        self.loopback_peer.unwrap_or_else(random_port)
     }
 
     pub(super) async fn open_birthday_sockets(

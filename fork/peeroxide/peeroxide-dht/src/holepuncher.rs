@@ -82,6 +82,10 @@ pub struct Holepuncher {
 
     /// The place in the count of random punches of the node; `None` = not counted.
     random: Option<RandomPlace>,
+
+    /// The port of a peer on loopback: a test sends each random probe to it.
+    #[cfg(test)]
+    loopback_peer: Option<u16>,
 }
 
 mod addresses;
@@ -89,6 +93,7 @@ mod lifecycle;
 mod probes;
 mod random_limit;
 mod recv_adapter;
+mod remote;
 mod sampling;
 
 pub use addresses::match_address;
@@ -131,35 +136,9 @@ impl Holepuncher {
             recv_tasks: recv_task.into_iter().collect(),
             samples: None,
             random: None,
+            #[cfg(test)]
+            loopback_peer: None,
         })
-    }
-
-    pub fn update_remote(
-        &mut self,
-        punching: bool,
-        firewall: u64,
-        addresses: &[Ipv4Peer],
-        verified_host: Option<&str>,
-    ) {
-        let mut remote_addrs = Vec::new();
-        for addr in addresses {
-            let is_verified =
-                verified_host == Some(addr.host.as_str()) || self.is_verified(&addr.host);
-            remote_addrs.push(RemoteAddress {
-                host: addr.host.clone(),
-                port: addr.port,
-                verified: is_verified,
-            });
-        }
-        self.remote_firewall = firewall;
-        self.remote_addresses = remote_addrs;
-        self.remote_holepunching = punching;
-    }
-
-    fn is_verified(&self, host: &str) -> bool {
-        self.remote_addresses
-            .iter()
-            .any(|a| a.verified && a.host == host)
     }
 
     pub fn primary_socket(&self) -> Option<&SocketRef> {
@@ -256,7 +235,7 @@ impl Holepuncher {
         };
 
         if local == FIREWALL_CONSISTENT && remote >= FIREWALL_RANDOM {
-            self.random_probes(&verified_addr).await;
+            self.random_probes().await;
             return true;
         }
 
@@ -270,16 +249,6 @@ impl Holepuncher {
         }
 
         false
-    }
-
-    fn first_verified_address(&self) -> Option<Ipv4Peer> {
-        self.remote_addresses
-            .iter()
-            .find(|a| a.verified)
-            .map(|a| Ipv4Peer {
-                host: a.host.clone(),
-                port: a.port,
-            })
     }
 
     /// called by the production recv path. The internal recv-adapter task
@@ -311,12 +280,6 @@ impl Holepuncher {
 
     fn done(&self) -> bool {
         self.destroyed || self.connected
-    }
-
-    fn auto_destroy(&mut self) {
-        if !self.connected {
-            self.destroy();
-        }
     }
 }
 

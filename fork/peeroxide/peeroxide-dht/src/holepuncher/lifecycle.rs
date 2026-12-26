@@ -4,6 +4,13 @@ use super::{HolepunchEvent, Holepuncher};
 use std::sync::atomic::Ordering;
 
 impl Holepuncher {
+    /// A probe loop is over: a puncher that did not connect has no more use.
+    pub(super) fn auto_destroy(&mut self) {
+        if !self.connected {
+            self.destroy();
+        }
+    }
+
     pub fn destroy(&mut self) {
         if self.destroyed {
             return;

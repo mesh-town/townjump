@@ -32,7 +32,7 @@ mod connect_trace;
 mod connection;
 mod handle;
 mod keypair;
-mod lan_pick;
+pub(crate) mod lan_pick;
 mod lan_probe;
 mod limits;
 mod lookup;

@@ -232,12 +232,13 @@ impl Nat {
         }
 
         if self.firewall == FIREWALL_RANDOM {
-            if let Some(s) = self.samples_host.first() {
-                self.addresses = Some(vec![Ipv4Peer {
-                    host: s.host.clone(),
-                    port: s.port,
-                }]);
-            }
+            // Every host, the one with most samples first: the NAT can use a different host
+            // for each connection. A host sample has port 0.
+            let hosts = self.samples_host.iter().map(|s| Ipv4Peer {
+                host: s.host.clone(),
+                port: s.port,
+            });
+            self.addresses = Some(hosts.collect());
             return;
         }
 
@@ -283,3 +284,7 @@ fn add_sample(samples: &mut Vec<Sample>, host: &str, port: u16) {
 #[cfg(test)]
 #[path = "nat_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "nat_hosts_tests.rs"]
+mod hosts_tests;
