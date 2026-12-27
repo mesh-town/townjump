@@ -7,6 +7,7 @@
 //! - `outgoing.rs` — outgoing path: prepare_write/prepare_end, sent bookkeeping, packet assembly;
 //! - `loss.rs` — RTT, cumulative ACK, loss marking (RACK, RTO); retransmission is in `retransmit.rs`;
 //! - `retransmit.rs` — retransmissions through the window and pacing gates, ahead of new data;
+//! - `silence.rs` — how long the stream repeats packets to a silent peer;
 //! - `rack.rs` — RACK clock (time and RTT of the last delivery, min RTT);
 //! - `receive.rs` — data receive, SACK ranges, read events;
 //! - `handle.rs` — public `UdxStream` handle (connect/write/read/shutdown/relay, Drop);
@@ -103,6 +104,7 @@ mod sent_map;
 mod seq;
 #[cfg(test)]
 mod share_tests;
+mod silence;
 mod stats;
 #[cfg(test)]
 mod table_cleanup_tests;

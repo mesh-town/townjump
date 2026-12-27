@@ -28,7 +28,8 @@ impl StreamInner {
     ) -> AckOutcome {
         self.zp.proc_n += 1;
         self.last_rx = Some(Instant::now());
-        let outcome = self.ack_outcome(ack, recv_window, sacks);
+        let mut outcome = self.ack_outcome(ack, recv_window, sacks);
+        outcome.rto_timer = self.repeat_sooner().or(outcome.rto_timer);
         self.settle_change();
         if diag::mode().z {
             self.diag_ack(outcome.kick_pacing);

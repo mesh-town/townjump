@@ -15,21 +15,22 @@ pub(super) fn single_rto(rto_ms: u32) -> Duration {
 }
 
 impl StreamInner {
-    /// Some(FAR_FUTURE) — nothing to retransmit; Some(rto×2) — marked; None — the 7th in a row, close.
+    /// Some(FAR_FUTURE) — nothing to retransmit; Some(pause) — marked, the pause is `next_repeat_pause` (`silence.rs`);
+    /// None — close: the 7th in a row, or the end of the silence limit.
     /// Retransmissions are sent by the sender on a kick (C `send_packets` 1234).
     pub(super) fn on_rto_fire(&mut self) -> Option<Duration> {
         if self.outgoing.is_empty() {
             return Some(FAR_FUTURE);
         }
         self.rto_fires = self.rto_fires.wrapping_add(1);
-        self.rto_timeouts += 1;
-        if self.rto_timeouts > MAX_RTO_TIMEOUTS {
+        self.rto_timeouts = self.rto_timeouts.saturating_add(1);
+        let Some(pause) = self.next_repeat_pause() else {
             self.fail_writes_timed_out();
             return None;
-        }
+        };
         self.enter_rto_loss();
         self.mark_rto_losses(Instant::now());
-        Some(double_rto(self.rto)) // rto itself does not grow
+        Some(pause) // rto itself does not grow
     }
 
     /// `on_rto_fire` plus one debug line per firing that has something to retransmit.

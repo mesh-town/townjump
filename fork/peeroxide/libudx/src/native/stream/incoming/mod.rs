@@ -83,6 +83,14 @@ impl ProcessorLoop {
         if abort::take_abort(&self.inner).await {
             return Err(Done::Stop);
         }
+        let restart = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take_rto_restart();
+        if let Some(after) = restart {
+            self.timers.arm_rto(after);
+        }
         if notify_step(&self.inner, &mut self.timers, self.shutting_down)
             .await
             .is_break()

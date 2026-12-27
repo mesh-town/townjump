@@ -89,6 +89,7 @@ impl StreamInner {
 
         // Successful ACK resets timeout counter
         self.rto_timeouts = 0;
+        self.reset_series();
 
         // Complete pending writes whose ack_threshold <= ack
         let mut completed = Vec::new();

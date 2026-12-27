@@ -52,6 +52,25 @@ impl UdxAsyncStream {
         }
     }
 
+    /// Sets how long the stream repeats packets without an answer before it fails, for a peer that sleeps.
+    /// `None` (the default) means six repeats, as in C libudx. It applies to a live stream at once: an answer from
+    /// the peer starts a new period, and the pause between repeats doubles until the limit ends.
+    pub fn set_silence_limit(&self, limit: Option<std::time::Duration>) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.set_silence_limit(limit);
+    }
+
+    /// The limit set by [`Self::set_silence_limit`].
+    pub fn silence_limit(&self) -> Option<std::time::Duration> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.silence_limit()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inner_for_test(&self) -> Arc<Mutex<StreamInner>> {
+        Arc::clone(&self.inner)
+    }
+
     /// See [`crate::UdxStream::set_recv_budget`].
     pub fn set_recv_budget(&self, budget: std::sync::Arc<crate::RecvBudget>) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());

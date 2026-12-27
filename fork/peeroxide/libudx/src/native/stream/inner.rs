@@ -60,6 +60,14 @@ pub(crate) struct StreamInner {
     pub(super) rttvar: u32,
     pub(crate) rto: u32,
     pub(super) rto_timeouts: u32,
+    /// How long to repeat packets without an answer; `None` — six repeats (`silence.rs`).
+    pub(super) silence_limit: Option<std::time::Duration>,
+    /// Start of the current series of repeats; `None` until the first RTO firing after an answer.
+    pub(super) unanswered_since: Option<tokio::time::Instant>,
+    /// How many times the pause between repeats doubled; stays 0 without a limit.
+    pub(super) rto_backoff: u32,
+    /// The processor must arm the RTO timer again (`set_silence_limit`).
+    pub(super) rto_restart: bool,
     /// Time of the last packet that reached the ACK processing (`on_ack_packet`); `None` until the first one.
     pub(super) last_rx: Option<Instant>,
     /// Diagnostics: RTO firings over the stream's lifetime (for `stats()` only).
