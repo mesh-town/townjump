@@ -241,22 +241,30 @@ fn sweep_idle_sessions_keeps_recently_active_sessions() {
 #[test]
 fn pair_and_unpair_reset_idle_clock() {
     let config = BlindRelayServerConfig {
-        idle_session_timeout: Duration::from_millis(50),
+        idle_session_timeout: Duration::from_millis(500),
         ..BlindRelayServerConfig::default()
     };
     let server = BlindRelayServer::new(config);
     let session_id = server.try_accept_session().unwrap();
     let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
     server.register_session(session_id, outbound_tx);
+    // Each sleep makes the session idle, so only the activity after it keeps the session. A slow
+    // host makes a sleep longer, never shorter: there is no sleep between activity and sweep.
+    let idle = Duration::from_millis(600);
 
-    std::thread::sleep(Duration::from_millis(30));
-    // Activity within the timeout window resets the clock.
+    std::thread::sleep(idle);
     server.try_pair(session_id, true, [0x77; 32], 1, 0, noop_outbound());
-    std::thread::sleep(Duration::from_millis(30));
-
     assert_eq!(
         server.sweep_idle_sessions(),
         Vec::<u64>::new(),
         "recent pair() activity should have reset the idle clock"
+    );
+
+    std::thread::sleep(idle);
+    server.unpair(session_id, [0x77; 32]);
+    assert_eq!(
+        server.sweep_idle_sessions(),
+        Vec::<u64>::new(),
+        "recent unpair() activity should have reset the idle clock"
     );
 }
