@@ -173,14 +173,15 @@ impl RelayServiceHandle {
     /// Close the server; it withdraws the record from the nodes that hold it. A first announce
     /// cut short may have reached some nodes the server never learned: look them up.
     async fn withdraw(&self) {
-        if self.announce && !self.server.is_listening() {
+        let holders_known = self.server.is_listening();
+        if let Err(e) = self.server.close().await {
+            tracing::debug!(err = %e, "relay: server close failed");
+        }
+        if self.announce && !holders_known {
             let unannounce = self.dht.unannounce(self.target, &self.key_pair);
             if let Err(e) = unannounce.await {
                 tracing::debug!(err = %e, "relay: unannounce failed");
             }
-        }
-        if let Err(e) = self.server.close().await {
-            tracing::debug!(err = %e, "relay: server close failed");
         }
     }
 

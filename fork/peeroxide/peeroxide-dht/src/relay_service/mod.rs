@@ -16,8 +16,9 @@
 //! nodes (what `dht.connect()`/`findPeer` clients look up), pings them to keep the NAT mapping of
 //! the relay open, and announces again when they are lost or every ~5 min. When `listen` returns
 //! an error (the node is suspended), it runs again every 10 s. With no network `listen` succeeds
-//! with no node, and the keep-alive tries again after 3, 6, 12, 24, 48 s, then every 60 s. Without `announce` the relay sends no record and no pings and
-//! answers only handshakes sent straight to its address.
+//! with no node, and the keep-alive tries again after 3, 6, 12, 24, 48 s, then every 60 s.
+//! Without `announce` the relay sends no record and no pings and answers only handshakes sent
+//! straight to its address.
 //!
 //! The service additionally runs periodic maintenance around the shared
 //! pairing table: it sweeps expired pending pairings, closes sessions idle past
