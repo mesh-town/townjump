@@ -3,15 +3,19 @@
 // JS: hyperdht/lib/announcer.js
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use libudx::UdxRuntime;
 use tokio::sync::mpsc;
 
 use crate::crypto::hash;
 use crate::hyperdht::{KeyPair, ServerEvent};
 use crate::relay_service::test_net::{NetShape, RelayNet, relay_net, relay_net_shaped};
 use crate::relay_service::{RelayServiceConfig, RelayServiceHandle, run_relay_server};
-use crate::server::Server;
+use crate::server::{Server, ServerOpts};
+
+use super::listen_until_announced;
 
 /// Longer than two ping periods of the server.
 const QUIET: Duration = Duration::from_secs(7);
@@ -180,6 +184,38 @@ async fn dead_node_ends_the_pings() {
     // then
     assert_no_more_pings(&holders).await;
     assert!(service.is_finished());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closed_or_listening_server_ends_the_retry() {
+    // given: one server that listens already and one that is closed
+    let config = RelayServiceConfig {
+        announce: false,
+        ..RelayServiceConfig::default()
+    };
+    let n = relay_net(config).await;
+    let listening = bare_server(&n);
+    listening
+        .listen_unannounced(KeyPair::generate())
+        .expect("listen");
+    let closed = bare_server(&n);
+    closed.close().await.expect("close");
+
+    for server in [listening, closed] {
+        // when: the relay tries to announce through it
+        let tries = listen_until_announced(&server, KeyPair::generate(), Duration::ZERO);
+
+        // then: it gives up
+        let ended = tokio::time::timeout(Duration::from_secs(2), tries).await;
+        assert!(ended.is_ok(), "the retry goes on");
+    }
+}
+
+fn bare_server(n: &RelayNet) -> Arc<Server> {
+    let (_events, feed) = mpsc::unbounded_channel::<ServerEvent>();
+    let rt = UdxRuntime::shared(n.a.rt.handle());
+    let (server, _incoming) = Server::new(n.a.handle.clone(), feed, rt, ServerOpts::default());
+    Arc::new(server)
 }
 
 fn service(n: &RelayNet) -> &RelayServiceHandle {
