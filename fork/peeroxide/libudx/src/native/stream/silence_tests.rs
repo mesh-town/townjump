@@ -287,6 +287,19 @@ async fn a_removed_limit_gives_a_new_series_of_six() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_limit_set_again_counts_from_the_new_series() {
+    let s = Silent::adapter().await;
+    s.set_limit(LIMIT);
+    pass(secs(60)).await;
+    s.set_limit(None);
+    settle().await;
+    pass(secs(5)).await;
+    s.set_limit(LIMIT);
+    settle().await;
+    s.ends_between(68, 72).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_limit_set_during_a_series_keeps_its_start() {
     let s = Silent::adapter().await;
     pass(Duration::from_millis(5_500)).await; // repeats at 1, 3, 5 s
