@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use super::*;
 use crate::holepuncher::Holepuncher;
@@ -139,11 +139,22 @@ async fn a_punch_round_still_sees_the_sampled_addresses() {
         "a settled sampler is not waited for"
     );
 
+    let reply = direct_round(&mut st, 1);
+    assert_eq!(reply.firewall, FIREWALL_CONSISTENT);
+    let addresses = reply.addresses.unwrap_or_default();
+    assert!(
+        !addresses.is_empty(),
+        "the round carries the sampled addresses"
+    );
+}
+
+/// Round `n` of a client, handed to the puzzle without the actor.
+fn direct_round(st: &mut PunchState, n: u64) -> HolepunchPayload {
     let client = SecurePayload::new(SECRET);
     let asked = HolepunchPayload {
         error: 0,
         firewall: FIREWALL_UNKNOWN,
-        round: 1,
+        round: n,
         connected: false,
         punching: false,
         addresses: None,
@@ -159,7 +170,7 @@ async fn a_punch_round_still_sees_the_sampled_addresses() {
     };
     let relays: Vec<RelayInfo> = Vec::new();
     let answer = round(
-        &mut st,
+        st,
         &msg,
         &peer("198.51.100.1", 49737),
         &peer("203.0.113.5", 6000),
@@ -169,13 +180,92 @@ async fn a_punch_round_still_sees_the_sampled_addresses() {
     let Round::Reply { bytes, .. } = answer else {
         panic!("expected a reply");
     };
-    let reply = client.decrypt(&bytes).expect("decrypt");
-    assert_eq!(reply.firewall, FIREWALL_CONSISTENT);
-    let addresses = reply.addresses.unwrap_or_default();
+    client.decrypt(&bytes).expect("decrypt")
+}
+
+/// A puzzle whose sampler runs against three nodes that never answer.
+struct Unanswered {
+    st: PunchState,
+    progress: watch::Receiver<SampleProgress>,
+    primary: DhtHandle,
+    started: Instant,
+    _holes: Vec<tokio::net::UdpSocket>,
+    _rt: libudx::UdxRuntime,
+}
+
+async fn unanswered_puzzle() -> Unanswered {
+    let rt = libudx::UdxRuntime::new().expect("runtime");
+    let primary = loopback_dht(&rt, true).await;
+    let holes = add_black_holes(&primary, 3).await;
+    let pool = SocketPool::new("127.0.0.1".to_string());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut puncher = Holepuncher::new(&pool, &rt, true, false, FIREWALL_UNKNOWN, tx)
+        .await
+        .expect("puncher");
+    let started = Instant::now();
+    let progress = puncher.start_watched_sampling(&primary);
+    let mut st = PunchState::new(puncher, Vec::new());
+    st.sampling = Some(progress.clone());
+    st.arm(SECRET);
+    Unanswered {
+        st,
+        progress,
+        primary,
+        started,
+        _holes: holes,
+        _rt: rt,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_round_waits_no_longer_than_before() {
+    let mut u = unanswered_puzzle().await;
+    let done = within_secs(u.progress.wait_for(SampleProgress::settled)).await;
+    let done = done.expect("progress").done;
+    let waited = u.started.elapsed();
+    assert!(!done, "the sampler still asks");
     assert!(
-        !addresses.is_empty(),
-        "the round carries the sampled addresses"
+        waited >= Duration::from_millis(1900) && waited < Duration::from_millis(2600),
+        "waited {waited:?}"
     );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), u.progress.changed())
+            .await
+            .is_err(),
+        "overdue is reported once"
+    );
+    assert!(u.st.sampling_wait().is_none());
+    assert_eq!(direct_round(&mut u.st, 0).firewall, FIREWALL_UNKNOWN);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_later_round_carries_the_late_samples() {
+    let mut u = unanswered_puzzle().await;
+    within_secs(u.progress.wait_for(SampleProgress::settled))
+        .await
+        .expect("progress");
+    assert_eq!(direct_round(&mut u.st, 0).firewall, FIREWALL_UNKNOWN);
+    // Nodes that appear after the start: the retries take a fresh list. A retry can see only
+    // three of the four, so three pongs are all the test can count on.
+    let mut targets = Vec::new();
+    for _ in 0..4 {
+        let target = loopback_dht(&u._rt, false).await;
+        u.primary
+            .insert_node_for_test(silent_node(target.local_port().await.expect("port")));
+        targets.push(target);
+    }
+    within_secs(u.progress.wait_for(|p| p.count >= 3))
+        .await
+        .expect("progress");
+    let reply = direct_round(&mut u.st, 2);
+    assert_eq!(reply.firewall, FIREWALL_CONSISTENT);
+    assert!(!reply.addresses.unwrap_or_default().is_empty());
+}
+
+async fn within_secs<T>(work: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(5), work)
+        .await
+        .expect("in time")
 }
 
 /// Round 1 of a client that shook hands through the cluster; the request goes to the server itself.

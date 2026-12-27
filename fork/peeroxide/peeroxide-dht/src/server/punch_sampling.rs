@@ -1,6 +1,7 @@
 // JS: hyperdht/lib/holepuncher.js (autoSample), hyperdht/lib/server.js (_onpeerholepunch)
 //! The puzzle samples its NAT in the background. A PEER_HOLEPUNCH round takes the samples
-//! found so far; a round that comes early waits for the sampler outside the actor.
+//! found so far; a round that comes early waits for the sampler outside the actor, but not
+//! longer than `SampleProgress::overdue` allows. Later rounds take the later samples.
 
 use tokio::sync::{mpsc, oneshot, watch};
 

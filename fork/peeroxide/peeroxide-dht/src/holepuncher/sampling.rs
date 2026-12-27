@@ -9,20 +9,27 @@ use crate::nat_sampler::{spawn_dht_reply_forwarder, spawn_sampler};
 use crate::rpc::DhtHandle;
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep_until};
+
+/// How long a round waits for the sampler, from the start of the sampling.
+const ROUND_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How far the background sampler of a puzzle has got (seen from outside the puzzle).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SampleProgress {
     /// Pongs the sampler has produced so far.
     pub(crate) count: usize,
-    /// The sampler has finished (all pings answered or timed out).
+    /// The sampler has finished (see `nat_sampler`).
     pub(crate) done: bool,
+    /// [`ROUND_WAIT`] has passed: a round answers with what there is.
+    pub(crate) overdue: bool,
 }
 
 impl SampleProgress {
-    /// Enough pongs for the NAT to settle (`Nat::try_settle`), or no more to come.
+    /// A round need not wait: enough pongs for the NAT to settle (`Nat::try_settle`), no more
+    /// to come, or the wait is over.
     pub(crate) fn settled(&self) -> bool {
-        self.done || self.count >= NAT_MIN_SAMPLES as usize
+        self.done || self.overdue || self.count >= NAT_MIN_SAMPLES as usize
     }
 }
 
@@ -55,28 +62,32 @@ impl Holepuncher {
         self.start_background_sampling(dht);
         let Some(mut rx) = self.samples.take() else {
             return watch::channel(SampleProgress {
-                count: 0,
                 done: true,
+                ..SampleProgress::default()
             })
             .1;
         };
         let (progress, watching) = watch::channel(SampleProgress::default());
         let (out, relayed) = mpsc::unbounded_channel();
         self.samples = Some(relayed);
+        let overdue_at = Instant::now() + ROUND_WAIT;
         crate::spawn_unit::spawn_unit(async move {
-            let mut count = 0;
             loop {
+                let waiting = !progress.borrow().overdue;
                 let pong = tokio::select! {
                     // The puzzle is gone: drop `rx` so that the pings stop at once.
                     _ = out.closed() => return,
+                    _ = sleep_until(overdue_at), if waiting => {
+                        progress.send_modify(|p| p.overdue = true);
+                        continue;
+                    }
                     pong = rx.recv() => pong,
                 };
                 let Some(pong) = pong else { break };
-                count += 1;
                 let _ = out.send(pong);
-                progress.send_replace(SampleProgress { count, done: false });
+                progress.send_modify(|p| p.count += 1);
             }
-            progress.send_replace(SampleProgress { count, done: true });
+            progress.send_modify(|p| p.done = true);
         });
         watching
     }

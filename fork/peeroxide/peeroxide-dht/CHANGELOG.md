@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The background NAT sampling survives lost packets (difference from JS, which sends one series of pings): it asks more nodes after 700 ms and then asks the silent nodes again, for at most 6 s. A PEER_HOLEPUNCH request still waits at most 2 s; later rounds carry the later samples.
 - Bootstrap host names are resolved again when a query is short of nodes, as in `dht-rpc`; `mutable_put` and `mutable_get` do not wait for the bootstrap walk.
 - The final holepunch round ends the connect on any reply code other than NONE (`punching = false` and `punch()` = false included); TRY_LATER is not retried.
 - LAN candidates use the JS `isPrivate` rule (reserved and public addresses are never candidates); the `matchAddress` pick comes second, after an address on an own subnet.

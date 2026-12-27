@@ -240,7 +240,7 @@ impl HyperDhtHandle {
                 ));
             }
 
-            // `analyze` merges the background samples (bounded by the 2 s ping timeout).
+            // `analyze` merges the background samples (bounded by the 6 s sampling limit).
             if verified_remote_addr.is_some() && reply_hp.firewall != FIREWALL_UNKNOWN {
                 // `Connected` (fast mode) ends the round even while the samples are still pending.
                 if let Raced::Connected(addr, socket) =
