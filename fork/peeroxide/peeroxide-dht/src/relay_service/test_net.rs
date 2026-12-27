@@ -39,15 +39,20 @@ pub(crate) struct RelayNet {
     pub relay_addr: Ipv4Peer,
     pub relay: BlindRelayServer,
     pub service: Option<RelayServiceHandle>,
-    _boot: Vec<RelayPeer>,
-    _relay_node: RelayPeer,
+    /// The routable nodes that can hold the relay's record.
+    pub holders: Vec<RelayPeer>,
+    pub relay_node: RelayPeer,
 }
 
 /// Which nodes of the cluster sit behind a (consistent) NAT: the relay's node, the two peers, or neither.
+/// `holders` sets the number of routable nodes (`None`: four); `relay_suspended` suspends the
+/// relay's node before the service starts.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct NetShape {
     pub relay_firewalled: bool,
     pub peers_firewalled: bool,
+    pub holders: Option<usize>,
+    pub relay_suspended: bool,
 }
 
 async fn node(bootstrap: Vec<String>, ephemeral: bool) -> RelayPeer {
@@ -78,8 +83,9 @@ async fn node_with(bootstrap: Vec<String>, ephemeral: bool, firewalled: bool) ->
     }
 }
 
-/// Bring up the cluster (four routable nodes keep the announced record) with the relay running `config`.
-/// When `config.announce` is set, wait until the relay's record is visible to peer `a`; otherwise return at once.
+/// Bring up the cluster (four routable nodes can keep the announced record) with the relay running `config`.
+/// When `config.announce` is set, wait until the announce is complete and peer `a` sees the record;
+/// otherwise return at once.
 pub(crate) async fn relay_net(config: RelayServiceConfig) -> RelayNet {
     relay_net_shaped(config, NetShape::default()).await
 }
@@ -87,17 +93,20 @@ pub(crate) async fn relay_net(config: RelayServiceConfig) -> RelayNet {
 /// As [`relay_net`], with the relay's node and/or the peers firewalled as `shape` says.
 /// A firewalled relay node is waited for until it knows it is `FIREWALL_CONSISTENT` and has announced.
 pub(crate) async fn relay_net_shaped(config: RelayServiceConfig, shape: NetShape) -> RelayNet {
-    let announce = config.announce;
+    let announce = config.announce && !shape.relay_suspended;
     let boot = node(vec![], false).await;
     let port = boot.handle.local_port().await.expect("port");
     let bootstrap = vec![format!("127.0.0.1:{port}")];
     let mut holders = vec![boot];
-    for _ in 0..3 {
+    for _ in 1..shape.holders.unwrap_or(4) {
         holders.push(node(bootstrap.clone(), false).await);
     }
     let mut relay_node = node_with(bootstrap.clone(), false, shape.relay_firewalled).await;
     let events = relay_node.events.take().expect("events");
     let relay_port = relay_node.handle.local_port().await.expect("relay port");
+    if shape.relay_suspended {
+        relay_node.handle.suspend().await.expect("suspend");
+    }
     let (relay, service) = run_relay_server(
         relay_node.rt.handle(),
         relay_node.handle.clone(),
@@ -113,10 +122,12 @@ pub(crate) async fn relay_net_shaped(config: RelayServiceConfig, shape: NetShape
     }
     if announce {
         let start = Instant::now();
-        while !matches!(
-            a.handle.find_peer(crate::crypto::hash(&relay_pk)).await,
-            Ok(Some(_))
-        ) {
+        while service.server_relays().await.is_empty()
+            || !matches!(
+                a.handle.find_peer(crate::crypto::hash(&relay_pk)).await,
+                Ok(Some(_))
+            )
+        {
             assert!(
                 start.elapsed() < Duration::from_secs(20),
                 "relay not announced"
@@ -134,8 +145,8 @@ pub(crate) async fn relay_net_shaped(config: RelayServiceConfig, shape: NetShape
         },
         relay,
         service: Some(service),
-        _boot: holders,
-        _relay_node: relay_node,
+        holders,
+        relay_node,
     }
 }
 

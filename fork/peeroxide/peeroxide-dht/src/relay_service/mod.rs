@@ -11,13 +11,12 @@
 //! [`libudx::UdxStream::relay_to`] (packet-level, blind — peeroxide never
 //! decrypts relayed application data).
 //!
-//! `run_relay_server` also self-announces `hash(public_key)` through
-//! [`crate::hyperdht::HyperDhtHandle::announce`] at startup and then on a
-//! roughly 10-minute refresh loop, mirroring Node's `Server.listen()`
-//! announcer (`RelayServiceConfig::announce = false` skips it; the relay then
-//! answers only handshakes sent straight to its address). That announce record is what Node.js `hyperdht` clients discover
-//! during `dht.connect()`/`findPeer`; `register_server` alone only makes the
-//! local node *answer* handshakes once they arrive.
+//! With `RelayServiceConfig::announce` the control-connection server listens with
+//! [`crate::server::Server::listen`], as any server does: it announces `hash(public_key)` to three
+//! nodes (what `dht.connect()`/`findPeer` clients look up), pings them to keep the NAT mapping of
+//! the relay open, and announces again when they are lost or every ~5 min. A failed first announce
+//! is tried again every 10 s. Without `announce` the relay sends no record and no pings and
+//! answers only handshakes sent straight to its address.
 //!
 //! The service additionally runs periodic maintenance around the shared
 //! pairing table: it sweeps expired pending pairings, closes sessions idle past
@@ -32,22 +31,22 @@
 //!
 //! Control connections come from a regular [`crate::server::Server`] listening on the relay's
 //! key: a client behind a NAT is hole-punched (or dialed back when it is open), a peer whose
-//! own NAT is random is refused a punch. The relay's self-announce stays here and hands the
-//! relays that accepted it to the server for the holepunch info of its replies.
+//! own NAT is random is refused a punch.
 //!
 //! Admission: `RelayServiceConfig::peer_firewall` sees each connecting peer's
 //! key; a refused peer gets no reply and no session (like a server firewall).
 //!
-//! Stop: every task of the service (accept loop, self-announce, sweep, bridge,
+//! Stop: every task of the service (accept loop, announce, sweep, bridge,
 //! sessions and their Mux drivers) is owned by the returned
 //! [`RelayServiceHandle`]; `close` stops them and withdraws the relay,
 //! dropping the handle aborts them.
 //!
-//! Files: `accept` (server options, control connections), `session` (control session and its socket),
+//! Files: `accept` (server options, control connections), `announce` (listen and retry), `session` (control session and its socket),
 //! `bridge` (data plane), `stop` (task ownership and the stop handle).
 // JS: blind-relay/index.js
 
 mod accept;
+mod announce;
 mod bridge;
 #[cfg(test)]
 #[path = "nat_tests.rs"]
@@ -64,7 +63,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use libudx::{RuntimeHandle, UdxRuntime};
-use rand::Rng;
 use tokio::sync::mpsc;
 
 use crate::blind_relay::{BlindRelayServer, BlindRelayServerConfig, MatchedPairing};
@@ -85,8 +83,10 @@ pub struct RelayServiceConfig {
     pub relay: BlindRelayServerConfig,
     /// How often to sweep expired (timed-out) pending pairings.
     pub sweep_interval: Duration,
-    /// Announce `hash(public_key)` on the DHT at startup and on refresh (default `true`).
+    /// Announce `hash(public_key)` on the DHT and keep the record alive (default `true`).
     pub announce: bool,
+    /// Pause before the next try when the first announce failed.
+    pub(crate) announce_retry: Duration,
     /// Admission callback for connecting peers; `true` refuses (silence, no reply). `None` admits all.
     pub peer_firewall: Option<crate::server::Firewall>,
 }
@@ -97,6 +97,7 @@ impl Default for RelayServiceConfig {
             relay: BlindRelayServerConfig::default(),
             sweep_interval: Duration::from_secs(30),
             announce: true,
+            announce_retry: announce::ANNOUNCE_RETRY,
             peer_firewall: None,
         }
     }
@@ -108,6 +109,7 @@ impl std::fmt::Debug for RelayServiceConfig {
             .field("relay", &self.relay)
             .field("sweep_interval", &self.sweep_interval)
             .field("announce", &self.announce)
+            .field("announce_retry", &self.announce_retry)
             .field(
                 "peer_firewall",
                 &self.peer_firewall.as_ref().map(|_| "<callback>"),
@@ -152,23 +154,21 @@ pub fn run_relay_server(
     let tasks = TaskSet::new();
     let (to_server_tx, to_server_rx) = mpsc::unbounded_channel::<ServerEvent>();
     let (server, incoming) = Server::new(
-        dht.clone(),
+        dht,
         to_server_rx,
         UdxRuntime::shared(Arc::clone(&runtime_handle)),
         accept::server_opts(&config),
     );
-    if let Err(e) = server.listen_unannounced(key_pair.clone()) {
-        tracing::warn!(err = %e, "relay: control-connection server failed to start");
-    }
     let server = Arc::new(server);
     tasks.spawn(forward_events(server_rx, to_server_tx, tasks.clone()));
     if config.announce {
-        tasks.spawn(announce_loop(
-            dht.clone(),
-            key_pair.clone(),
-            target,
+        tasks.spawn(announce::announce(
             Arc::clone(&server),
+            key_pair,
+            config.announce_retry,
         ));
+    } else if let Err(e) = server.listen_unannounced(key_pair) {
+        tracing::warn!(err = %e, "relay: control-connection server failed to start");
     }
 
     let relay = BlindRelayServer::new(config.relay.clone());
@@ -194,48 +194,8 @@ pub fn run_relay_server(
     };
     tasks.spawn(accept::accept_loop(service, incoming));
 
-    let handle = RelayServiceHandle::new(tasks, dht, key_pair, target, config.announce, server);
+    let handle = RelayServiceHandle::new(tasks, target, config.announce, server);
     (relay, handle)
-}
-
-/// Self-announce `hash(public_key)` at startup and on a ~10-minute refresh.
-///
-/// Matches Node's `Server.listen()`, which starts an `Announcer` for the
-/// server's own target. Without this, `register_server` only makes *this*
-/// node answer PEER_HANDSHAKE locally once a request arrives — but nothing
-/// tells the rest of the network we exist, so a remote client's
-/// `dht.connect(pubkey)`/`findPeer` walk (a LOOKUP-style query for an
-/// announced record on `hash(pubkey)`) never surfaces us and fails with
-/// PEER_NOT_FOUND. Mirrors upstream `peeroxide::peer_discovery::do_refresh`'s
-/// "self_announce" pattern.
-async fn announce_loop(
-    dht: HyperDhtHandle,
-    key_pair: KeyPair,
-    target: [u8; 32],
-    server: Arc<Server>,
-) {
-    const REFRESH_INTERVAL: Duration = Duration::from_secs(600);
-    const REFRESH_JITTER_MS: u64 = 120_000;
-
-    loop {
-        let relays = dht.current_relay_addresses();
-        match dht.announce(target, &key_pair, &relays).await {
-            Ok(r) => {
-                tracing::debug!(
-                    closest = r.closest_nodes.len(),
-                    "relay: self-announce complete"
-                );
-                // Every node that accepted the record may carry a punch round; the
-                // server verifies a client's address only through one of its relays.
-                server.set_relays(r.relays.clone());
-            }
-            Err(e) => {
-                tracing::warn!(err = %e, "relay: self-announce failed");
-            }
-        }
-        let jitter_ms = rand::rng().random_range(0..REFRESH_JITTER_MS);
-        tokio::time::sleep(REFRESH_INTERVAL + Duration::from_millis(jitter_ms)).await;
-    }
 }
 
 /// Periodically sweep pending pairings that timed out and sessions idle past

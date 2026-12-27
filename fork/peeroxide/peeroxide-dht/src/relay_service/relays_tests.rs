@@ -1,5 +1,5 @@
-//! The relays the control-connection server advertises after the relay's self-announce: every node
-//! that accepted the record, not only the first few. A punch round is verified only through one of them.
+//! The relays the control-connection server advertises after the announce: the three nodes that
+//! hold the record. A punch round is verified only through one of them.
 // JS: hyperdht/lib/server.js
 
 use std::time::{Duration, Instant};
@@ -8,7 +8,7 @@ use crate::relay_service::RelayServiceConfig;
 use crate::relay_service::test_net::relay_net;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn server_relays_hold_every_node_that_accepted_the_announce() {
+async fn server_relays_hold_three_nodes_that_accepted_the_announce() {
     // given: a relay announced to a network with four routable holders
     let n = relay_net(RelayServiceConfig::default()).await;
     let service = n.service.as_ref().expect("service handle");
@@ -25,15 +25,15 @@ async fn server_relays_hold_every_node_that_accepted_the_announce() {
         relays = service.server_relays().await;
     }
 
-    // then: all four holders are there, not just the first three
+    // then: three of the four holders are there (`SERVER_RELAYS`)
     let mut hosts: Vec<_> = relays.iter().map(|r| r.relay_address.port).collect();
     hosts.sort_unstable();
     hosts.dedup();
     assert_eq!(
         relays.len(),
-        4,
-        "every accepting node is a relay of the server: {relays:?}"
+        3,
+        "three accepting nodes are relays of the server: {relays:?}"
     );
-    assert_eq!(hosts.len(), 4, "the relays are distinct nodes");
+    assert_eq!(hosts.len(), 3, "the relays are distinct nodes");
     n.service.expect("service handle").close().await;
 }

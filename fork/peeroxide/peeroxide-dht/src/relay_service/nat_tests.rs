@@ -25,6 +25,7 @@ mod relay_behind_a_nat {
             let n = setup(NetShape {
                 relay_firewalled: true,
                 peers_firewalled: true,
+                ..NetShape::default()
             })
             .await;
 
@@ -48,6 +49,7 @@ mod relay_behind_a_nat {
             let n = setup(NetShape {
                 relay_firewalled: true,
                 peers_firewalled: true,
+                ..NetShape::default()
             })
             .await;
 
@@ -69,6 +71,7 @@ mod relay_behind_a_nat {
             let n = setup(NetShape {
                 relay_firewalled: true,
                 peers_firewalled: false,
+                ..NetShape::default()
             })
             .await;
 
@@ -92,6 +95,7 @@ mod open_relay {
         let n = setup(NetShape {
             relay_firewalled: false,
             peers_firewalled: true,
+            ..NetShape::default()
         })
         .await;
 

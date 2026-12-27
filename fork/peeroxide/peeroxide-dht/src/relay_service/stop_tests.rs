@@ -107,7 +107,7 @@ mod close {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn withdraws_the_announce() {
+    async fn close_withdraws_the_announce() {
         // given: an announced relay that is found
         let mut n = relay_net(RelayServiceConfig::default()).await;
         assert!(found(&n).await, "the relay is announced before close");

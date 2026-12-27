@@ -205,8 +205,14 @@ async fn ping_all(dht: &DhtHandle, relays: &[RelayInfo]) -> usize {
 async fn ping(dht: DhtHandle, relay: Ipv4Peer) -> bool {
     let ok = dht.ping(&relay.host, relay.port).await.is_ok();
     tracing::debug!(relay = %format!("{}:{}", relay.host, relay.port), ok, "server: relay ping");
+    #[cfg(test)]
+    ping_log::record(relay.port, ok);
     ok
 }
+
+#[cfg(test)]
+#[path = "keepalive_ping_log.rs"]
+pub(super) mod ping_log;
 
 #[cfg(test)]
 #[path = "keepalive_tests.rs"]

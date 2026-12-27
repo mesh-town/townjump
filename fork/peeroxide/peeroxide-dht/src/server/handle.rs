@@ -123,8 +123,8 @@ impl Server {
     }
 
     /// Starts accepting connections to `key_pair` without announcing it and without the
-    /// relay keep-alive: the caller owns the announcement (and its relays, see
-    /// [`Server::set_relays`]). `HyperDhtHandle::resume()` still announces such a server itself.
+    /// relay keep-alive (a relay with `announce: false`): clients dial its address.
+    /// `HyperDhtHandle::resume()` still announces such a server itself.
     ///
     /// Fails like [`Server::listen`]: `AlreadyListening`, `ServerClosed`.
     pub(crate) fn listen_unannounced(&self, key_pair: KeyPair) -> Result<(), HyperDhtError> {
@@ -139,7 +139,8 @@ impl Server {
         Ok(())
     }
 
-    /// Sets the relays that go into the holepunch info of replies (those of the caller's announcement).
+    /// Sets the relays that go into the holepunch info of replies, without an announce.
+    #[cfg(test)]
     pub(crate) fn set_relays(&self, relays: Vec<RelayInfo>) {
         let _ = self.cmd_tx.send(Command::SetRelays(relays));
     }
@@ -236,7 +237,8 @@ impl Server {
         let _ = self.cmd_tx.send(Command::Close);
     }
 
-    fn stop_refresh(&self) {
+    /// Ends the relay keep-alive; the server goes on serving.
+    pub(crate) fn stop_refresh(&self) {
         let task = self
             .refresh
             .lock()
@@ -251,6 +253,14 @@ impl Server {
     fn spawn_refresh(&self, key_pair: KeyPair) -> JoinHandle<()> {
         let keepalive = Keepalive::new(self.dht.clone(), self.cmd_tx.clone(), key_pair);
         crate::spawn_unit::spawn_unit(keepalive.run())
+    }
+}
+
+#[cfg(test)]
+impl Server {
+    /// The keep-alive pings sent to the node at `port`: time and whether it answered.
+    pub(crate) fn pings_to(port: u16) -> Vec<(std::time::Instant, bool)> {
+        super::keepalive::ping_log::to(port)
     }
 }
 

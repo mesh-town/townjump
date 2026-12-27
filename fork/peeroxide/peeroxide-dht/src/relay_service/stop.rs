@@ -1,6 +1,6 @@
 //! Ownership and shutdown of every relay-service task.
 //!
-//! All tasks of the service (accept loop, self-announce, sweep, bridge, each
+//! All tasks of the service (accept loop, announce, sweep, bridge, each
 //! session, its Mux driver and every bridged pair) live in one flat
 //! [`TaskSet`]. There is no hierarchy: aborting the set stops everything at
 //! once. [`RelayServiceHandle`] owns the set; `close` withdraws the service,
@@ -13,13 +13,12 @@ use std::time::Duration;
 
 use tokio::task::JoinSet;
 
-use crate::hyperdht::{HyperDhtHandle, KeyPair};
 use crate::server::Server;
 
 /// How long `close` waits for aborted tasks to unwind.
 const DRAIN_LIMIT: Duration = Duration::from_secs(1);
-/// How long `close` waits for the self-announce record to be withdrawn.
-const UNANNOUNCE_LIMIT: Duration = Duration::from_secs(5);
+/// How long `close` waits for the server to withdraw its record.
+const WITHDRAW_LIMIT: Duration = Duration::from_secs(5);
 
 struct Inner {
     /// `None` once the set is closed: later spawns are dropped unstarted.
@@ -111,50 +110,41 @@ impl TaskProbe {
 
 /// Stop handle for a relay started with [`super::run_relay_server`].
 ///
-/// Owns every task of the service. `close` stops the tasks, unregisters the
-/// relay and withdraws its self-announce; dropping the handle only aborts the
-/// tasks. Statistics of the shared engine stay as they were at the stop.
+/// Owns every task of the service. `close` stops the tasks, then closes the
+/// server, which unregisters the relay and withdraws its record; dropping the
+/// handle only aborts the tasks and the pings. Statistics of the shared engine stay as they were at the stop.
 pub struct RelayServiceHandle {
     tasks: TaskSet,
-    dht: HyperDhtHandle,
-    key_pair: KeyPair,
     target: [u8; 32],
     announce: bool,
-    /// The control-connection server, dropped on `close` before the registration is withdrawn.
-    server: Option<Arc<Server>>,
+    /// The control-connection server.
+    server: Arc<Server>,
 }
 
 impl RelayServiceHandle {
     pub(super) fn new(
         tasks: TaskSet,
-        dht: HyperDhtHandle,
-        key_pair: KeyPair,
         target: [u8; 32],
         announce: bool,
         server: Arc<Server>,
     ) -> Self {
         Self {
             tasks,
-            dht,
-            key_pair,
             target,
             announce,
-            server: Some(server),
+            server,
         }
     }
 
     /// The relays the control-connection server currently advertises.
     #[cfg(test)]
     pub(super) async fn server_relays(&self) -> Vec<crate::hyperdht_messages::RelayInfo> {
-        match &self.server {
-            Some(server) => server.relays().await,
-            None => Vec::new(),
-        }
+        self.server.relays().await
     }
 
-    /// Stop every task, unregister the relay, then withdraw the self-announce
-    /// (if enabled, at most 5 s; failures are only logged).
-    pub async fn close(mut self) {
+    /// Stop every task, then unregister the relay and withdraw its record from the
+    /// nodes that hold it (at most 5 s; failures are only logged).
+    pub async fn close(self) {
         if let Some(mut set) = self.tasks.take() {
             set.abort_all();
             let drained = tokio::time::timeout(DRAIN_LIMIT, async {
@@ -165,19 +155,10 @@ impl RelayServiceHandle {
                 tracing::debug!("relay: tasks still unwinding after close");
             }
         }
-        self.server.take();
-        self.dht.unregister_server(&self.target);
-        if self.announce {
-            self.withdraw_announce().await;
-        }
-    }
-
-    async fn withdraw_announce(&self) {
-        let unannounce = self.dht.unannounce(self.target, &self.key_pair);
-        match tokio::time::timeout(UNANNOUNCE_LIMIT, unannounce).await {
-            Ok(Ok(())) => tracing::debug!("relay: self-announce withdrawn"),
-            Ok(Err(e)) => tracing::debug!(err = %e, "relay: unannounce failed"),
-            Err(_) => tracing::debug!("relay: unannounce timed out"),
+        match tokio::time::timeout(WITHDRAW_LIMIT, self.server.close()).await {
+            Ok(Ok(())) => tracing::debug!("relay: server closed"),
+            Ok(Err(e)) => tracing::debug!(err = %e, "relay: server close failed"),
+            Err(_) => tracing::debug!("relay: server close timed out"),
         }
     }
 
