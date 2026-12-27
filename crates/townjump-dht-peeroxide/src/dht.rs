@@ -8,6 +8,7 @@ use crate::server::PeeroxideServer;
 use std::fmt;
 use std::net::{SocketAddr, SocketAddrV4};
 use std::sync::Arc;
+use std::time::Duration;
 use townjump_dht::{
     ConnectOpts, Dht, DhtConnection, DhtError, Incoming, MutableRecord, NodeMode, ServerOpts,
 };
@@ -21,6 +22,18 @@ pub struct PeeroxideDht {
 impl PeeroxideDht {
     pub(crate) fn new(node: Arc<Node>) -> PeeroxideDht {
         PeeroxideDht { node }
+    }
+
+    /// Sets how long the tunnels to the peer `remote` repeat packets without an answer before they fail, for a peer
+    /// that sleeps. It applies to the live tunnels and to the later ones. `None` restores the default (six repeats,
+    /// about 13 s on a fast link) and forgets the peer.
+    pub fn set_silence_limit(&self, remote: [u8; 32], limit: Option<Duration>) {
+        self.node.tunnels.set_silence_limit(remote, limit);
+    }
+
+    /// The limit set by [`Self::set_silence_limit`] for the peer `remote`; `None` — the default.
+    pub fn silence_limit(&self, remote: [u8; 32]) -> Option<Duration> {
+        self.node.tunnels.silence_limit(remote)
     }
 }
 

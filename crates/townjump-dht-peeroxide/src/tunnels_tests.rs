@@ -225,9 +225,77 @@ async fn tunnel(tunnels: &Tunnels) -> Tunnel {
 
 /// How many entries are in the registry, live and dead.
 fn registry_len(tunnels: &Tunnels) -> usize {
-    tunnels
-        .slots
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .len()
+    tunnels.lock().slots.len()
+}
+
+mod silence_limit {
+    use super::*;
+
+    const LIMIT: Option<Duration> = Some(Duration::from_secs(75));
+
+    fn limits(tunnels: &Tunnels) -> Vec<Option<Duration>> {
+        let live = tunnels.live();
+        live.iter()
+            .filter_map(|slot| slot.silence_limit())
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reaches_every_tunnel_of_the_peer() {
+        let tunnels = Tunnels::default();
+        let _first = tunnel(&tunnels).await;
+        let _second = tunnel(&tunnels).await;
+        tunnels.set_silence_limit(pair::KEY_B, LIMIT);
+        assert_eq!(limits(&tunnels), [LIMIT, LIMIT]);
+        assert_eq!(tunnels.silence_limit(pair::KEY_B), LIMIT);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn leaves_another_peer_alone() {
+        let tunnels = Tunnels::default();
+        let _ends = tunnel(&tunnels).await;
+        tunnels.set_silence_limit(pair::KEY_A, LIMIT);
+        assert_eq!(limits(&tunnels), [None]);
+        assert_eq!(tunnels.silence_limit(pair::KEY_B), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn is_given_to_a_new_tunnel() {
+        let tunnels = Tunnels::default();
+        tunnels.set_silence_limit(pair::KEY_B, LIMIT);
+        let _ends = tunnel(&tunnels).await;
+        assert_eq!(limits(&tunnels), [LIMIT]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn none_forgets_the_peer() {
+        let tunnels = Tunnels::default();
+        let _first = tunnel(&tunnels).await;
+        tunnels.set_silence_limit(pair::KEY_B, LIMIT);
+        tunnels.set_silence_limit(pair::KEY_B, None);
+        let _second = tunnel(&tunnels).await;
+        assert_eq!(limits(&tunnels), [None, None]);
+        assert_eq!(tunnels.silence_limit(pair::KEY_B), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn skips_an_aborted_tunnel() {
+        let tunnels = Tunnels::default();
+        let _ends = tunnel(&tunnels).await;
+        let slot = tunnels.live().remove(0);
+        slot.kill();
+        tunnels.set_silence_limit(pair::KEY_B, LIMIT);
+        assert_eq!(slot.silence_limit(), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn survives_close_all() {
+        let tunnels = Tunnels::default();
+        tunnels.set_silence_limit(pair::KEY_B, LIMIT);
+        let _old = tunnel(&tunnels).await;
+        tunnels.close_all();
+        assert_eq!(tunnels.silence_limit(pair::KEY_B), LIMIT);
+        let _fresh = tunnel(&tunnels).await;
+        assert_eq!(limits(&tunnels), [LIMIT]);
+    }
 }

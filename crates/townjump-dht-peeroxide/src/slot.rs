@@ -63,6 +63,20 @@ impl Slot {
         (srtt_ms != 0).then(|| Duration::from_millis(u64::from(srtt_ms)))
     }
 
+    /// How long the live stream repeats packets to a silent peer (`UdxAsyncStream::set_silence_limit`); nothing after `kill`.
+    pub fn set_silence_limit(&self, limit: Option<Duration>) {
+        if let Some(conn) = lock(&self.conn).as_ref() {
+            conn.stream.get_ref().set_silence_limit(limit);
+        }
+    }
+
+    /// The silence limit of the live stream; `None` after `kill`.
+    #[cfg(test)]
+    pub fn silence_limit(&self) -> Option<Option<Duration>> {
+        let guard = lock(&self.conn);
+        Some(guard.as_ref()?.stream.get_ref().silence_limit())
+    }
+
     /// The receive window limit of the live stream; `None` after `kill`.
     #[cfg(test)]
     pub fn recv_window_max(&self) -> Option<u32> {
