@@ -154,6 +154,11 @@ impl Server {
             .send(Command::SetRelayThroughAddresses(addresses));
     }
 
+    /// Whether `listen` has finished: from then on `close` withdraws the announcement.
+    pub(crate) fn is_listening(&self) -> bool {
+        matches!(*self.phase(), Phase::Listening(_))
+    }
+
     /// Withdraws the announcement and stops accepting connections. Repeating it is harmless.
     pub async fn close(&self) -> Result<(), HyperDhtError> {
         let old = std::mem::replace(&mut *self.phase(), Phase::Closed);

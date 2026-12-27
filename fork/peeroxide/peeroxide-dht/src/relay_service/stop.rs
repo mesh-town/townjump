@@ -13,11 +13,12 @@ use std::time::Duration;
 
 use tokio::task::JoinSet;
 
+use crate::hyperdht::{HyperDhtHandle, KeyPair};
 use crate::server::Server;
 
 /// How long `close` waits for aborted tasks to unwind.
 const DRAIN_LIMIT: Duration = Duration::from_secs(1);
-/// How long `close` waits for the server to withdraw its record.
+/// How long `close` waits for the record to be withdrawn.
 const WITHDRAW_LIMIT: Duration = Duration::from_secs(5);
 
 struct Inner {
@@ -115,6 +116,8 @@ impl TaskProbe {
 /// handle only aborts the tasks and the pings. Statistics of the shared engine stay as they were at the stop.
 pub struct RelayServiceHandle {
     tasks: TaskSet,
+    dht: HyperDhtHandle,
+    key_pair: KeyPair,
     target: [u8; 32],
     announce: bool,
     /// The control-connection server.
@@ -124,12 +127,16 @@ pub struct RelayServiceHandle {
 impl RelayServiceHandle {
     pub(super) fn new(
         tasks: TaskSet,
+        dht: HyperDhtHandle,
+        key_pair: KeyPair,
         target: [u8; 32],
         announce: bool,
         server: Arc<Server>,
     ) -> Self {
         Self {
             tasks,
+            dht,
+            key_pair,
             target,
             announce,
             server,
@@ -155,10 +162,25 @@ impl RelayServiceHandle {
                 tracing::debug!("relay: tasks still unwinding after close");
             }
         }
-        match tokio::time::timeout(WITHDRAW_LIMIT, self.server.close()).await {
-            Ok(Ok(())) => tracing::debug!("relay: server closed"),
-            Ok(Err(e)) => tracing::debug!(err = %e, "relay: server close failed"),
-            Err(_) => tracing::debug!("relay: server close timed out"),
+        if tokio::time::timeout(WITHDRAW_LIMIT, self.withdraw())
+            .await
+            .is_err()
+        {
+            tracing::debug!("relay: withdrawal timed out");
+        }
+    }
+
+    /// Close the server; it withdraws the record from the nodes that hold it. A first announce
+    /// cut short may have reached some nodes the server never learned: look them up.
+    async fn withdraw(&self) {
+        if self.announce && !self.server.is_listening() {
+            let unannounce = self.dht.unannounce(self.target, &self.key_pair);
+            if let Err(e) = unannounce.await {
+                tracing::debug!(err = %e, "relay: unannounce failed");
+            }
+        }
+        if let Err(e) = self.server.close().await {
+            tracing::debug!(err = %e, "relay: server close failed");
         }
     }
 

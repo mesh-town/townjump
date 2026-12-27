@@ -150,6 +150,10 @@ impl HyperDhtHandle {
             if fanout == Fanout::Server && !accepted {
                 continue;
             }
+            #[cfg(test)]
+            if fanout == Fanout::Server {
+                super::announce_hold::after_accept(&target).await;
+            }
 
             // Accumulate this acker into handle-state relay list (Node
             // `Announcer._commit`: `if (relayAddresses.length < 3)

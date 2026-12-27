@@ -12,6 +12,8 @@
 mod suspend;
 pub(crate) use suspend::Freeze;
 mod announce;
+#[cfg(test)]
+pub(crate) mod announce_hold;
 mod config;
 mod connect;
 mod connect_error;

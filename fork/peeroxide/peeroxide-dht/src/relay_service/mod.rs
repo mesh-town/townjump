@@ -14,8 +14,9 @@
 //! With `RelayServiceConfig::announce` the control-connection server listens with
 //! [`crate::server::Server::listen`], as any server does: it announces `hash(public_key)` to three
 //! nodes (what `dht.connect()`/`findPeer` clients look up), pings them to keep the NAT mapping of
-//! the relay open, and announces again when they are lost or every ~5 min. A failed first announce
-//! is tried again every 10 s. Without `announce` the relay sends no record and no pings and
+//! the relay open, and announces again when they are lost or every ~5 min. When `listen` returns
+//! an error (the node is suspended), it runs again every 10 s. With no network `listen` succeeds
+//! with no node, and the keep-alive tries again after 3, 6, 12, 24, 48 s, then every 60 s. Without `announce` the relay sends no record and no pings and
 //! answers only handshakes sent straight to its address.
 //!
 //! The service additionally runs periodic maintenance around the shared
@@ -154,7 +155,7 @@ pub fn run_relay_server(
     let tasks = TaskSet::new();
     let (to_server_tx, to_server_rx) = mpsc::unbounded_channel::<ServerEvent>();
     let (server, incoming) = Server::new(
-        dht,
+        dht.clone(),
         to_server_rx,
         UdxRuntime::shared(Arc::clone(&runtime_handle)),
         accept::server_opts(&config),
@@ -164,10 +165,10 @@ pub fn run_relay_server(
     if config.announce {
         tasks.spawn(announce::announce(
             Arc::clone(&server),
-            key_pair,
+            key_pair.clone(),
             config.announce_retry,
         ));
-    } else if let Err(e) = server.listen_unannounced(key_pair) {
+    } else if let Err(e) = server.listen_unannounced(key_pair.clone()) {
         tracing::warn!(err = %e, "relay: control-connection server failed to start");
     }
 
@@ -194,7 +195,7 @@ pub fn run_relay_server(
     };
     tasks.spawn(accept::accept_loop(service, incoming));
 
-    let handle = RelayServiceHandle::new(tasks, target, config.announce, server);
+    let handle = RelayServiceHandle::new(tasks, dht, key_pair, target, config.announce, server);
     (relay, handle)
 }
 

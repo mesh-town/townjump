@@ -12,6 +12,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
 
 use crate::blind_relay::BlindRelayServer;
+use crate::hyperdht::announce_hold;
 use crate::hyperdht::{
     HyperDhtConfig, HyperDhtError, HyperDhtHandle, KeyPair, RelayPaired, ServerEvent,
     pair_via_relay, spawn,
@@ -53,6 +54,8 @@ pub(crate) struct NetShape {
     pub peers_firewalled: bool,
     pub holders: Option<usize>,
     pub relay_suspended: bool,
+    /// Return when the first node accepted the relay's record; the announce stays there.
+    pub hold_announce: bool,
 }
 
 async fn node(bootstrap: Vec<String>, ephemeral: bool) -> RelayPeer {
@@ -93,7 +96,7 @@ pub(crate) async fn relay_net(config: RelayServiceConfig) -> RelayNet {
 /// As [`relay_net`], with the relay's node and/or the peers firewalled as `shape` says.
 /// A firewalled relay node is waited for until it knows it is `FIREWALL_CONSISTENT` and has announced.
 pub(crate) async fn relay_net_shaped(config: RelayServiceConfig, shape: NetShape) -> RelayNet {
-    let announce = config.announce && !shape.relay_suspended;
+    let announce = config.announce && !shape.relay_suspended && !shape.hold_announce;
     let boot = node(vec![], false).await;
     let port = boot.handle.local_port().await.expect("port");
     let bootstrap = vec![format!("127.0.0.1:{port}")];
@@ -107,6 +110,10 @@ pub(crate) async fn relay_net_shaped(config: RelayServiceConfig, shape: NetShape
     if shape.relay_suspended {
         relay_node.handle.suspend().await.expect("suspend");
     }
+    let relay_pk = relay_node.key_pair.public_key;
+    let held = shape
+        .hold_announce
+        .then(|| announce_hold::hold(crate::crypto::hash(&relay_pk)));
     let (relay, service) = run_relay_server(
         relay_node.rt.handle(),
         relay_node.handle.clone(),
@@ -116,7 +123,10 @@ pub(crate) async fn relay_net_shaped(config: RelayServiceConfig, shape: NetShape
     );
     let a = node_with(bootstrap.clone(), true, shape.peers_firewalled).await;
     let b = node_with(bootstrap, true, shape.peers_firewalled).await;
-    let relay_pk = relay_node.key_pair.public_key;
+    if let Some(held) = held {
+        let reached = tokio::time::timeout(Duration::from_secs(20), held).await;
+        reached.expect("no node accepted the record").expect("hold");
+    }
     if shape.relay_firewalled {
         wait_firewalled_and_announced(&relay_node.handle).await;
     }

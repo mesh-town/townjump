@@ -6,7 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## Unreleased
 
 - Blind relay: an announced relay behind NAT stays reachable while it is idle. It announces to 3 nodes, pings them
-  every 3 s, announces again when they are lost or every 5 min, and retries a failed first announce every 10 s.
+  every 3 s, and announces again when they are lost or every 5 min. An announce that no node accepts is retried
+  after 3, 6, 12, 24, 48 s, then every 60 s; an announce that fails with an error (suspended node), every 10 s.
   Before, it announced every 10 to 12 min without pings, and the NAT of the relay closed after a few minutes.
 
 ## 0.1.62

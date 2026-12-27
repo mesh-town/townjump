@@ -114,8 +114,8 @@ impl Drop for PeeroxideRelay {
 }
 
 impl PeeroxideFactory {
-    /// Starts a relay node with `opts` and waits for bootstrap: the fork does not retry a failed self-announce
-    /// for ten minutes. A busy `port` or any start error is a `DhtError`; the node is destroyed on error.
+    /// Starts a relay node with `opts` and waits for bootstrap, so that the first self-announce finds nodes
+    /// (the fork retries an announce that no node accepted after a pause of 3 s or more). A busy `port` or any start error is a `DhtError`; the node is destroyed on error.
     pub async fn create_relay_with(&self, opts: RelayOpts) -> Result<PeeroxideRelay, DhtError> {
         let plan = BootstrapPlan::parse(self.bootstrap.as_deref())?;
         start_relay(self.node_config(&plan), opts).await

@@ -13,7 +13,7 @@ use crate::hyperdht::{
     HyperDhtConfig, HyperDhtError, KeyPair, RelayPaired, ServerEvent, pair_via_relay, spawn,
 };
 use crate::messages::Ipv4Peer;
-use crate::relay_service::test_net::{RelayNet, relay_net};
+use crate::relay_service::test_net::{NetShape, RelayNet, relay_net, relay_net_shaped};
 use crate::relay_service::{RelayServiceConfig, run_relay_server};
 use crate::rpc::DhtConfig;
 
@@ -120,6 +120,25 @@ mod close {
         let gone = becomes_async(Duration::from_secs(10), || async { !found(&n).await }).await;
         assert!(gone, "find_peer still returns the relay");
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn close_during_the_first_announce_leaves_no_record() {
+        // given: the first announce stopped after one node accepted the record
+        let shape = NetShape {
+            hold_announce: true,
+            ..NetShape::default()
+        };
+        let mut n = relay_net_shaped(RelayServiceConfig::default(), shape).await;
+        assert_eq!(holders(&n).await, 1, "one node holds the record");
+        let service = n.service.take().expect("service handle");
+
+        // when: it is closed
+        service.close().await;
+
+        // then: no node holds the record
+        assert_eq!(holders(&n).await, 0, "the record outlives close");
+        assert!(!found(&n).await, "find_peer still returns the relay");
+    }
 }
 
 mod drop_of_the_handle {
@@ -210,6 +229,12 @@ where
 /// Does peer A find the relay's record on the DHT?
 async fn found(n: &RelayNet) -> bool {
     matches!(n.a.handle.find_peer(hash(&n.relay_pk)).await, Ok(Some(_)))
+}
+
+/// Number of nodes that return the relay's record.
+async fn holders(n: &RelayNet) -> usize {
+    let replies = n.a.handle.lookup(hash(&n.relay_pk)).await;
+    replies.expect("lookup").len()
 }
 
 /// Pair A with B on a fresh token through the relay (by `addresses`, or via the DHT when empty).
