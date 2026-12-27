@@ -32,7 +32,7 @@ async fn puncher(node: &RandomPunches, verified: bool) -> (Holepuncher, SocketPo
 }
 
 fn running(node: &RandomPunches) -> usize {
-    usize::from(node.places().owner.is_some())
+    node.places().owners.len()
 }
 
 #[tokio::test(start_paused = true)]
@@ -84,4 +84,33 @@ async fn place_is_free_after_a_panic() {
     });
     assert!(task.await.is_err());
     assert_eq!(running(&node), 0);
+}
+
+#[tokio::test]
+async fn a_replacement_adds_no_owner() {
+    let node = RandomPunches::default();
+    let (mut old, _pool, _rt) = puncher(&node, true).await;
+    old.destroy();
+    old.punch_for([1; 32]);
+    assert!(old.reserve_random_place());
+    let (mut new, _pool_new, _rt_new) = puncher(&node, true).await;
+    new.destroy();
+    new.punch_for([1; 32]);
+    assert!(new.reserve_random_place());
+    assert_eq!(running(&node), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_claim_of_the_same_punch_changes_nothing() {
+    let node = RandomPunches::default();
+    let (mut p, pool, rt) = puncher(&node, true).await;
+    assert!(p.reserve_random_place());
+    assert_eq!(running(&node), 1);
+
+    p.release_random_place();
+    p.punch_for([1; 32]);
+    assert!(p.reserve_random_place() && p.reserve_random_place());
+    assert_eq!(running(&node), 1);
+    let cut = tokio::time::timeout(Duration::from_secs(1), p.punch(&pool, &rt)).await;
+    assert!(cut.is_err(), "the punch did not stop itself");
 }

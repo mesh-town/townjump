@@ -60,6 +60,25 @@ async fn server_for(node: &RandomPunches, key: u8) -> PunchState {
     st
 }
 
+/// `count` places of `node`, held by punchers that run no punch. A test that leaves one place to
+/// its own calls takes two.
+async fn taken_places(node: &RandomPunches, count: usize) -> Vec<Holepuncher> {
+    let rt = UdxRuntime::new().expect("runtime");
+    let pool = SocketPool::new("127.0.0.1".into());
+    let mut taken = Vec::new();
+    for _ in 0..count {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut p = Holepuncher::new(&pool, &rt, true, false, FIREWALL_RANDOM, tx)
+            .await
+            .expect("puncher");
+        p.count_random_punches(node);
+        p.nat.firewall = FIREWALL_RANDOM;
+        assert!(p.reserve_random_place());
+        taken.push(p);
+    }
+    taken
+}
+
 fn ask(
     st: &mut PunchState,
     firewall: u64,
@@ -129,6 +148,7 @@ async fn run_puzzle() {
 #[tokio::test(start_paused = true)]
 async fn second_random_punch_is_told_to_try_later() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = random_server(&node).await;
     let mut second = random_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
@@ -138,6 +158,7 @@ async fn second_random_punch_is_told_to_try_later() {
 #[tokio::test(start_paused = true)]
 async fn random_server_tells_a_consistent_caller_to_try_later() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = random_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
 
@@ -150,6 +171,7 @@ async fn random_server_tells_a_consistent_caller_to_try_later() {
 #[tokio::test(start_paused = true)]
 async fn consistent_server_does_not_limit_random_callers() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = random_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
 
@@ -162,6 +184,7 @@ async fn consistent_server_does_not_limit_random_callers() {
 #[tokio::test(start_paused = true)]
 async fn next_random_punch_is_allowed_at_once_after_the_first_ends() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = punching_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
     // The punch ends by itself after 35 s.
@@ -173,6 +196,7 @@ async fn next_random_punch_is_allowed_at_once_after_the_first_ends() {
 #[tokio::test(start_paused = true)]
 async fn place_is_free_after_a_stop() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = punching_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
     run_puzzle().await;
@@ -218,6 +242,7 @@ async fn a_punch_replaced_before_it_starts_ends_at_once() {
 #[tokio::test(start_paused = true)]
 async fn another_client_is_told_to_try_later() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = server_for(&node, 1).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
     run_puzzle().await;
@@ -231,6 +256,7 @@ async fn another_client_is_told_to_try_later() {
 #[tokio::test(start_paused = true)]
 async fn the_replaced_punch_does_not_free_the_new_place() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut old = server_for(&node, 1).await;
     assert_eq!(refusal(punch(&mut old)), ERROR_NONE);
     run_puzzle().await;
@@ -248,6 +274,7 @@ async fn the_replaced_punch_does_not_free_the_new_place() {
 #[tokio::test(start_paused = true)]
 async fn consistent_pair_ignores_the_limit() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = random_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
     let mut second = consistent_server(&node).await;
@@ -258,6 +285,7 @@ async fn consistent_pair_ignores_the_limit() {
 #[tokio::test(start_paused = true)]
 async fn refused_round_opens_no_sockets() {
     let node = RandomPunches::default();
+    let _others = taken_places(&node, 2).await;
     let mut first = random_server(&node).await;
     assert_eq!(refusal(punch(&mut first)), ERROR_NONE);
 
@@ -286,6 +314,9 @@ async fn refused_round_opens_no_sockets() {
         assert!(refused.puncher.is_some() && refused.stop.is_none());
     }
 }
+
+#[path = "punch_limit_places_tests.rs"]
+mod places;
 
 #[cfg(unix)]
 #[path = "punch_limit_server_tests.rs"]

@@ -13,7 +13,7 @@ impl PunchState {
         }
     }
 
-    /// `false`: the client punches, the own NAT is random and another client has the place.
+    /// `false`: the client punches, the own NAT is random and other clients have all the places.
     pub(super) fn has_place(&mut self, remote_punching: bool) -> bool {
         !remote_punching
             || self

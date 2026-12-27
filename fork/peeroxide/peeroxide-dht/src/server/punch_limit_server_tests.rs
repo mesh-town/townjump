@@ -74,7 +74,7 @@ async fn two_rounds(relay: Option<RelayThroughInfo>) -> [Option<HolepunchPayload
     let cl = cluster(3).await;
     let server = serve(node(&cl, true).await, &key(1), ServerOpts::default()).await;
     server.handle.random_punches.assume_random_nat();
-    let _taken = taken_place(&server.handle.random_punches).await;
+    let _taken = taken_places(&server.handle.random_punches, 3).await;
     let port = server.handle.local_port().await.expect("server port");
 
     let client = node(&cl, true).await;
@@ -83,20 +83,6 @@ async fn two_rounds(relay: Option<RelayThroughInfo>) -> [Option<HolepunchPayload
         round_to(&client, port, id, secret, FIREWALL_RANDOM).await,
         round_to(&client, port, id, secret, FIREWALL_RANDOM).await,
     ]
-}
-
-/// The place of the node, taken by another puncher.
-async fn taken_place(node: &RandomPunches) -> Holepuncher {
-    let rt = UdxRuntime::new().expect("runtime");
-    let pool = SocketPool::new("127.0.0.1".into());
-    let (tx, _rx) = mpsc::unbounded_channel();
-    let mut p = Holepuncher::new(&pool, &rt, true, false, FIREWALL_RANDOM, tx)
-        .await
-        .expect("puncher");
-    p.count_random_punches(node);
-    p.nat.firewall = FIREWALL_RANDOM;
-    assert!(p.reserve_random_place());
-    p
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -134,6 +120,7 @@ async fn a_running_server_knows_the_client_of_each_handshake() {
         let cl = cluster(3).await;
         let server = serve(node(&cl, true).await, &key(1), ServerOpts::default()).await;
         server.handle.random_punches.assume_random_nat();
+        let _others = taken_places(&server.handle.random_punches, 2).await;
         let port = server.handle.local_port().await.expect("server port");
         let client = node(&cl, true).await;
 

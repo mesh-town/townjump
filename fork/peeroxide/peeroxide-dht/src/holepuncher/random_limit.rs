@@ -1,9 +1,10 @@
-//! A punch from a random NAT opens up to 256 sockets. The passive side of a DHT node runs one such
-//! punch at a time, when the NAT of the node itself is random. A punch from any other NAT uses one
-//! socket and takes no place. A new call of the client that has the place replaces its old punch.
+//! A punch from a random NAT opens up to 256 sockets. The passive side of a DHT node runs up to
+//! three such punches at a time, when the NAT of the node itself is random. A punch from any other
+//! NAT uses one socket and takes no place. A new call of a client that has a place replaces its old
+//! punch.
 //!
-//! Unlike JS, no pause follows a punch and the node's own dials are not counted: a node behind a
-//! random NAT finds its peers by dialing them, several at once.
+//! Unlike JS, the limit is three and not one, no pause follows a punch and the node's own dials are
+//! not counted: a node behind a random NAT finds its peers by dialing them, several at once.
 
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +15,10 @@ use tokio::sync::Notify;
 use super::Holepuncher;
 use crate::hyperdht_messages::FIREWALL_RANDOM;
 
-/// The place for a random punch of one DHT node (JS `_randomPunchLimit` is 1).
+/// The most random punches of one DHT node at a time (JS `_randomPunchLimit` is 1).
+const RANDOM_PUNCHES: usize = 3;
+
+/// The places for the random punches of one DHT node.
 #[derive(Clone, Default)]
 pub(crate) struct RandomPunches {
     places: Arc<Mutex<Places>>,
@@ -27,10 +31,10 @@ pub(crate) struct RandomPunches {
 struct Places {
     /// The number of the last puncher that the node counts.
     last: u64,
-    owner: Option<Owner>,
+    owners: Vec<Owner>,
 }
 
-/// The punch that has the place now.
+/// A punch that has a place now.
 struct Owner {
     number: u64,
     caller: Option<[u8; 32]>,
@@ -58,7 +62,7 @@ impl RandomPunches {
     }
 }
 
-/// The claim of one puncher to the place of its node; dropping it gives the place back.
+/// The claim of one puncher to a place of its node; dropping it gives the place back.
 pub(crate) struct RandomPlace {
     node: RandomPunches,
     number: u64,
@@ -82,36 +86,37 @@ impl RandomPlace {
         }
     }
 
-    /// `false`: a punch of another client has the place. The check and the change are under one
-    /// lock.
+    /// `false`: punches of other clients have all the places. The check and the change are under
+    /// one lock.
     fn reserve(&self) -> bool {
         let mut places = self.node.places();
-        match &places.owner {
-            None => {}
-            Some(owner) if owner.number == self.number => return true,
-            Some(owner) if self.caller.is_some() && owner.caller == self.caller => {
-                owner.replaced.notify_one();
-            }
-            Some(_) => return false,
+        if places.owners.iter().any(|o| o.number == self.number) {
+            return true;
         }
-        places.owner = Some(Owner {
+        let own = Owner {
             number: self.number,
             caller: self.caller,
             replaced: self.replaced.clone(),
-        });
+        };
+        let owners = &mut places.owners;
+        let caller = self.caller;
+        match owners
+            .iter()
+            .position(|o| caller.is_some() && o.caller == caller)
+        {
+            Some(old) => std::mem::replace(&mut owners[old], own)
+                .replaced
+                .notify_one(),
+            None if owners.len() < RANDOM_PUNCHES => owners.push(own),
+            None => return false,
+        }
         true
     }
 
-    /// A replaced punch does not have the place, so it frees nothing.
+    /// A replaced punch does not have a place, so it frees nothing.
     fn release(&self) {
         let mut places = self.node.places();
-        if places
-            .owner
-            .as_ref()
-            .is_some_and(|o| o.number == self.number)
-        {
-            places.owner = None;
-        }
+        places.owners.retain(|o| o.number != self.number);
     }
 }
 
@@ -134,7 +139,7 @@ impl Holepuncher {
         }
     }
 
-    /// `false`: the own NAT is random and a punch of another client has the place.
+    /// `false`: the own NAT is random and punches of other clients have all the places.
     pub(crate) fn reserve_random_place(&mut self) -> bool {
         let random = self.nat.firewall >= FIREWALL_RANDOM;
         match self.random.as_ref() {

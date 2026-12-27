@@ -12,23 +12,25 @@ use crate::socket_pool::SocketPool;
 
 const SECRET: [u8; 32] = [7; 32];
 
-/// A puzzle of a node with no place: another puncher holds it.
-async fn refused_puzzle(st: &State, pool: &SocketPool) -> (PunchState, Holepuncher) {
-    let mut both = Vec::new();
-    for _ in 0..2 {
+/// A puzzle of a node with no free place: other punchers hold all three.
+async fn refused_puzzle(st: &State, pool: &SocketPool) -> (PunchState, Vec<Holepuncher>) {
+    let mut all = Vec::new();
+    for _ in 0..4 {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut p = Holepuncher::new(pool, &st.rt, true, false, FIREWALL_RANDOM, tx)
             .await
             .expect("puncher");
         p.count_random_punches(&st.dht.random_punches);
         p.nat.firewall = FIREWALL_RANDOM;
-        both.push(p);
+        all.push(p);
     }
-    let (puzzle, mut other) = (both.remove(0), both.remove(0));
-    assert!(other.reserve_random_place());
+    let puzzle = all.remove(0);
+    for other in &mut all {
+        assert!(other.reserve_random_place());
+    }
     let mut punch = PunchState::new(puzzle, Vec::new());
     punch.arm(SECRET);
-    (punch, other)
+    (punch, all)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -40,7 +42,7 @@ async fn a_refused_round_of_a_relayed_connection_keeps_its_record() {
         let rt = UdxRuntime::shared(server.rt.handle());
         let mut st = State::new(server.handle.clone(), rt, ServerOpts::default(), incoming);
         let pool = SocketPool::new("127.0.0.1".into());
-        let (punch, _other) = refused_puzzle(&st, &pool).await;
+        let (punch, _others) = refused_puzzle(&st, &pool).await;
         let deadline = Instant::now() + Duration::from_secs(60);
         st.relayed.insert(4, Relayed { punch, deadline });
 

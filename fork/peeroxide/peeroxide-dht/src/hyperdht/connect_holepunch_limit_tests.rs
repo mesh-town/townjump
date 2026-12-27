@@ -4,7 +4,16 @@ use super::*;
 use crate::holepuncher::Holepuncher;
 use crate::hyperdht_messages::FIREWALL_RANDOM;
 
-/// The place of the node, held by a puncher as a punch for a caller holds it.
+/// All three places of the node, held by punchers as punches for callers hold them.
+async fn taken_places(h: &Harness) -> Vec<Holepuncher> {
+    let mut taken = Vec::new();
+    for _ in 0..3 {
+        taken.push(taken_place(h).await);
+    }
+    taken
+}
+
+/// One place of the node.
 async fn taken_place(h: &Harness) -> Holepuncher {
     let pool = crate::socket_pool::SocketPool::new("127.0.0.1".into());
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -13,7 +22,7 @@ async fn taken_place(h: &Harness) -> Holepuncher {
         .expect("puncher");
     p.count_random_punches(&h.handle.random_punches);
     p.nat.firewall = FIREWALL_RANDOM;
-    assert!(p.reserve_random_place(), "the place is taken");
+    assert!(p.reserve_random_place(), "a place is free");
     p
 }
 
@@ -97,7 +106,7 @@ async fn own_dials_do_not_take_the_place() {
 
     let first = punching_dial(&h, &mut seen).await;
     let second = punching_dial(&h, &mut seen).await;
-    let incoming = taken_place(&h).await;
+    let incoming = taken_places(&h).await;
     let third = punching_dial(&h, &mut seen).await;
 
     drop(incoming);
