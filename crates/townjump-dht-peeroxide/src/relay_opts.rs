@@ -8,6 +8,7 @@ use peeroxide_dht::relay_service::RelayServiceConfig;
 use peeroxide_dht::server::Firewall as ForkFirewall;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
+use std::time::Duration;
 use townjump_dht::Firewall;
 use townjump_keys::KeyPair;
 
@@ -29,6 +30,9 @@ pub struct RelayOpts {
     /// `true` — the node starts persistent and open, no check is made (the old behaviour);
     /// `false` — it starts firewalled and proves reachability itself (about 10-15 s), see `reachability`.
     pub assume_open: bool,
+    /// How long the relay waits for a client that does not answer, for clients that sleep. After this time the relay
+    /// ends the pairs of the client. `None` — six repeats, about 13 s on a fast link.
+    pub silence_limit: Option<Duration>,
 }
 
 impl Default for RelayOpts {
@@ -39,6 +43,7 @@ impl Default for RelayOpts {
             announce: true,
             port: 0,
             assume_open: true,
+            silence_limit: None,
         }
     }
 }
@@ -89,11 +94,12 @@ pub(crate) fn relay_node_config(mut base: HyperDhtConfig, opts: &RelayOpts) -> H
     base
 }
 
-/// Relay service config: defaults plus self-announce and admission (the fork type is `#[non_exhaustive]`).
+/// Relay service config: defaults plus self-announce, admission and the silence limit (the fork type is `#[non_exhaustive]`).
 pub(crate) fn service_config(opts: &RelayOpts) -> RelayServiceConfig {
     let mut config = RelayServiceConfig::default();
     config.announce = opts.announce;
     config.peer_firewall = opts.firewall.clone().map(fork_firewall);
+    config.silence_limit = opts.silence_limit;
     config
 }
 

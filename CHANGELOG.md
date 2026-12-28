@@ -15,6 +15,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the given time without an answer, and `PeeroxideDht::silence_limit` reads it. The pause between repeats doubles, and
   a packet from the peer brings the next repeat forward. In libudx: `UdxAsyncStream::set_silence_limit`. Without a
   limit nothing changes: the stream fails after six repeats.
+- Blind relay: `RelayOpts::silence_limit` sets how long the relay waits for a client that sleeps before it ends the
+  pairs of that client. Without a limit nothing changes: the control connection fails after six repeats.
 - Blind relay: an announced relay behind NAT stays reachable while it is idle. It announces to 3 nodes, pings them
   every 3 s, and announces again when they are lost or every 5 min. An announce that no node accepts is retried
   after 3, 6, 12, 24, 48 s, then every 60 s; an announce that fails with an error (suspended node), every 10 s.

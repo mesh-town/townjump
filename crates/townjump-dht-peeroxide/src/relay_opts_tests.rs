@@ -14,6 +14,7 @@ mod default_opts {
         assert!(opts.announce);
         assert_eq!(opts.port, 0);
         assert!(opts.assume_open);
+        assert_eq!(opts.silence_limit, None, "six repeats");
     }
 }
 
@@ -76,6 +77,17 @@ mod service_config_of {
             ..RelayOpts::default()
         };
         assert!(!service_config(&opts).announce);
+    }
+
+    #[test]
+    fn carries_the_silence_limit() {
+        let limit = Some(Duration::from_secs(75));
+        let opts = RelayOpts {
+            silence_limit: limit,
+            ..RelayOpts::default()
+        };
+        assert_eq!(service_config(&opts).silence_limit, limit);
+        assert_eq!(service_config(&RelayOpts::default()).silence_limit, None);
     }
 
     #[test]

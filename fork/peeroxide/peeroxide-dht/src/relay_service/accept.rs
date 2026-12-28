@@ -41,6 +41,7 @@ pub(super) async fn accept_loop(svc: Service, mut incoming: mpsc::Receiver<PeerC
 async fn run_session(svc: Service, conn: PeerConnection) {
     let socket = conn.socket.clone();
     let remote_public_key = conn.remote_public_key;
+    conn.stream.get_ref().set_silence_limit(svc.silence_limit);
     let (mux, run) = Mux::new(conn.stream);
     svc.tasks.spawn(run);
     run_relay_session(
@@ -61,3 +62,7 @@ mod accept_tests;
 #[cfg(test)]
 #[path = "admit_tests.rs"]
 mod admit_tests;
+
+#[cfg(test)]
+#[path = "silence_tests.rs"]
+mod silence_tests;

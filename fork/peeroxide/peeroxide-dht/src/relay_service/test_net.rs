@@ -58,7 +58,7 @@ pub(crate) struct NetShape {
     pub hold_announce: bool,
 }
 
-async fn node(bootstrap: Vec<String>, ephemeral: bool) -> RelayPeer {
+pub(crate) async fn node(bootstrap: Vec<String>, ephemeral: bool) -> RelayPeer {
     node_with(bootstrap, ephemeral, false).await
 }
 

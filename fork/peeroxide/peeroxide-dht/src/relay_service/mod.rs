@@ -91,6 +91,9 @@ pub struct RelayServiceConfig {
     pub(crate) announce_retry: Duration,
     /// Admission callback for connecting peers; `true` refuses (silence, no reply). `None` admits all.
     pub peer_firewall: Option<crate::server::Firewall>,
+    /// How long a control connection repeats packets to a silent client before it fails, for clients that sleep.
+    /// `None` (default): six repeats, about 13 s on a fast link. The end of the connection ends the pairs of the client.
+    pub silence_limit: Option<Duration>,
 }
 
 impl Default for RelayServiceConfig {
@@ -101,6 +104,7 @@ impl Default for RelayServiceConfig {
             announce: true,
             announce_retry: announce::ANNOUNCE_RETRY,
             peer_firewall: None,
+            silence_limit: None,
         }
     }
 }
@@ -116,6 +120,7 @@ impl std::fmt::Debug for RelayServiceConfig {
                 "peer_firewall",
                 &self.peer_firewall.as_ref().map(|_| "<callback>"),
             )
+            .field("silence_limit", &self.silence_limit)
             .finish()
     }
 }
@@ -127,6 +132,8 @@ struct Service {
     matched_tx: mpsc::UnboundedSender<MatchedPairing>,
     sockets: SessionSockets,
     tasks: TaskSet,
+    /// See [`RelayServiceConfig::silence_limit`].
+    silence_limit: Option<Duration>,
 }
 
 /// Errors from running the relay service.
@@ -193,6 +200,7 @@ pub fn run_relay_server(
         matched_tx,
         sockets,
         tasks: tasks.clone(),
+        silence_limit: config.silence_limit,
     };
     tasks.spawn(accept::accept_loop(service, incoming));
 
