@@ -39,8 +39,9 @@ pub struct BlindRelayServerConfig {
     /// before being dropped. Node has no such timeout; a pending pairing
     /// there lives forever until `unpair`/session close.
     pub pairing_timeout: Duration,
-    /// How long a session may go without any activity (pair/unpair
-    /// messages) before it is closed. **No Node precedent** — confirmed
+    /// How long a session may go without an active pair and without any
+    /// activity (pair/unpair messages) before it is closed. A session with
+    /// an active pair stays open for as long as the pair does. **No Node precedent** — confirmed
     /// against `blind-relay`'s source, a session and its streams there
     /// live until the channel actually closes or `unpair`/`destroy` is
     /// called explicitly; this is a deliberate peeroxide-only hardening

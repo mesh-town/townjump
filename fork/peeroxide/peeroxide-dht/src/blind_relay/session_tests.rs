@@ -268,3 +268,66 @@ fn pair_and_unpair_reset_idle_clock() {
         "recent unpair() activity should have reset the idle clock"
     );
 }
+
+const IDLE_TIMEOUT: Duration = Duration::from_millis(500);
+const PAST_IDLE: Duration = Duration::from_millis(600);
+
+/// Two registered sessions with an active pair on `token`, already idle past the timeout.
+fn idle_pair(token: [u8; 32]) -> (BlindRelayServer, [u64; 2]) {
+    let server = BlindRelayServer::new(BlindRelayServerConfig {
+        idle_session_timeout: IDLE_TIMEOUT,
+        ..BlindRelayServerConfig::default()
+    });
+    let ids = [(); 2].map(|()| server.try_accept_session().unwrap());
+    for (id, is_initiator) in ids.into_iter().zip([true, false]) {
+        server.register_session(id, noop_outbound());
+        server.try_pair(id, is_initiator, token, id, 0, noop_outbound());
+    }
+    server.mark_active(token, ids, mpsc::unbounded_channel().0);
+    std::thread::sleep(PAST_IDLE);
+    (server, ids)
+}
+
+fn swept(server: &BlindRelayServer) -> Vec<u64> {
+    let mut closed = server.sweep_idle_sessions();
+    closed.sort_unstable();
+    closed
+}
+
+#[test]
+fn a_session_with_an_active_pair_is_not_idle() {
+    // given: two sessions with a pair, and a third with none, all without messages past the timeout
+    let (server, _) = idle_pair([0x78; 32]);
+    let alone = server.try_accept_session().unwrap();
+    server.register_session(alone, noop_outbound());
+    std::thread::sleep(PAST_IDLE);
+
+    // when / then: only the session without a pair is closed
+    assert_eq!(swept(&server), vec![alone]);
+}
+
+#[test]
+fn the_idle_time_starts_again_when_the_pair_ends() {
+    // given: a sweep saw the pair, then one side ended it
+    let token = [0x79; 32];
+    let (server, ids) = idle_pair(token);
+    assert_eq!(swept(&server), Vec::<u64>::new());
+    assert_eq!(server.unpair(ids[0], token), UnpairOutcome::Destroyed);
+
+    // when / then: neither session is closed at once, both are closed after the timeout
+    assert_eq!(swept(&server), Vec::<u64>::new());
+    std::thread::sleep(PAST_IDLE);
+    assert_eq!(swept(&server), ids.to_vec());
+}
+
+#[test]
+fn a_pair_with_a_released_session_does_not_keep_the_other_one() {
+    // given: a pair registered as active after one of its sessions was released
+    let token = [0x7a; 32];
+    let (server, ids) = idle_pair(token);
+    server.release_session(ids[0]);
+    server.mark_active(token, ids, mpsc::unbounded_channel().0);
+
+    // when / then: the other session is idle, and the released one does not come back
+    assert_eq!(swept(&server), vec![ids[1]]);
+}

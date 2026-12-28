@@ -47,7 +47,7 @@ pub(super) struct ServerState {
     pub(super) active_pairings: Mutex<HashMap<[u8; 32], ActivePairing>>,
     pub(super) session_count: AtomicU64,
     pub(super) next_session_id: AtomicU64,
-    /// Last-activity timestamp per session, for [`BlindRelayServer::sweep_idle_sessions`].
+    /// Last-activity timestamp per live session, for [`BlindRelayServer::sweep_idle_sessions`].
     /// Peeroxide-only — see [`BlindRelayServerConfig::idle_session_timeout`].
     pub(super) session_activity: Mutex<HashMap<u64, Instant>>,
     /// Outbound channel per session, so the idle-sweep task can reach a

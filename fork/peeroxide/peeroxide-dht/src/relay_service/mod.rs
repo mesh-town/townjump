@@ -21,8 +21,8 @@
 //! straight to its address.
 //!
 //! The service additionally runs periodic maintenance around the shared
-//! pairing table: it sweeps expired pending pairings, closes sessions idle past
-//! `idle_session_timeout`, and tears down bridged data-plane streams when an
+//! pairing table: it sweeps expired pending pairings, closes sessions with no active pair
+//! that are idle past `idle_session_timeout`, and tears down bridged data-plane streams when an
 //! active token is unpaired or either session closes. See
 //! [`crate::blind_relay`] for the protocol-level pairing/session lifecycle.
 //!
@@ -50,6 +50,9 @@
 mod accept;
 mod announce;
 mod bridge;
+#[cfg(test)]
+#[path = "idle_tests.rs"]
+mod idle_tests;
 #[cfg(test)]
 #[path = "nat_tests.rs"]
 mod nat_tests;
@@ -208,8 +211,8 @@ pub fn run_relay_server(
     (relay, handle)
 }
 
-/// Periodically sweep pending pairings that timed out and sessions idle past
-/// `idle_session_timeout` (peeroxide-only — see
+/// Periodically sweep pending pairings that timed out and sessions with no active pair
+/// that are idle past `idle_session_timeout` (peeroxide-only — see
 /// `BlindRelayServerConfig::idle_session_timeout`).
 async fn sweep_loop(relay: BlindRelayServer, interval: Duration) {
     let mut ticker = tokio::time::interval(interval);

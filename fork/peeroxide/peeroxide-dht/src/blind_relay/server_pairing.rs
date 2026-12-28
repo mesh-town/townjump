@@ -192,13 +192,40 @@ impl BlindRelayServer {
         UnpairOutcome::Destroyed
     }
 
-    /// Sweep sessions idle (no `pair`/`unpair` activity) longer than
-    /// `idle_session_timeout`, returning their ids so the caller can send
-    /// each a [`SessionOutbound::Close`]. Peeroxide-only — see
+    /// Count both sessions of every active pair as active now. The relay does
+    /// not read the data of a pair, so it cannot use the data as a sign of
+    /// activity. A pair with a session that is already released does not count.
+    fn touch_paired_sessions(&self) {
+        let paired: Vec<[u64; 2]> = self
+            .inner
+            .active_pairings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(|pair| pair.session_ids)
+            .collect();
+        let mut activity = self
+            .inner
+            .session_activity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        for ids in paired {
+            if ids.iter().all(|id| activity.contains_key(id)) {
+                activity.extend(ids.map(|id| (id, now)));
+            }
+        }
+    }
+
+    /// Sweep sessions idle (no active pair and no `pair`/`unpair` activity)
+    /// longer than `idle_session_timeout`, returning their ids so the caller
+    /// can send each a [`SessionOutbound::Close`]. After a pair ends, the idle
+    /// time counts from the last sweep that saw the pair. Peeroxide-only — see
     /// [`BlindRelayServerConfig::idle_session_timeout`]. Callers should
     /// invoke this periodically (see `relay_service`), alongside
     /// [`Self::sweep_expired_pairings`].
     pub fn sweep_idle_sessions(&self) -> Vec<u64> {
+        self.touch_paired_sessions();
         let timeout = self.inner.config.idle_session_timeout;
         let activity = self
             .inner
