@@ -125,82 +125,121 @@ fn session_new_respects_max_sessions() {
 // matched stream found in `this._streams`; `_onclose` destroys every
 // stream in that map when the session's channel closes.)
 
-#[test]
-fn unpair_on_active_pairing_signals_teardown() {
-    let server = BlindRelayServer::new(BlindRelayServerConfig::default());
-    let token = [0x88; 32];
-    let (teardown_tx, mut teardown_rx) = mpsc::unbounded_channel::<()>();
+/// Match `token` between two sessions and return the pair, as `relay_service` gets it.
+fn matched(server: &BlindRelayServer, ids: [u64; 2], token: [u8; 32]) -> MatchedPairing {
+    server.try_pair(ids[0], true, token, 1, 0, noop_outbound());
+    match server.try_pair(ids[1], false, token, 2, 0, noop_outbound()) {
+        PairOutcome::Matched(pair) => pair,
+        other => panic!("expected Matched, got {other:?}"),
+    }
+}
 
-    // Simulate a matched pairing whose data-plane the caller has
-    // already wired up (mirrors relay_service::bridge_one_pairing
-    // calling mark_active after try_pair returned Matched).
-    server.try_pair(1, true, token, 1, 0, noop_outbound());
-    let PairOutcome::Matched(_) = server.try_pair(2, false, token, 2, 0, noop_outbound()) else {
-        panic!("expected Matched");
-    };
-    server.mark_active(token, [1, 2], teardown_tx);
-    assert_eq!(server.stats().pairings_active, 1);
-
-    // Either session can unpair an active pairing (mirrors Node: the
-    // lookup is by token in the server-wide `_streams`-equivalent
-    // table, not scoped to "the session that registered this slot").
-    assert_eq!(server.unpair(1, token), UnpairOutcome::Destroyed);
-    assert!(teardown_rx.try_recv().is_ok(), "teardown signal not sent");
-    assert_eq!(server.stats().pairings_active, 0);
-
-    // A second unpair against the same (now-removed) token finds nothing.
-    assert_eq!(server.unpair(1, token), UnpairOutcome::NotFound);
+fn sessions<const N: usize>(server: &BlindRelayServer) -> [u64; N] {
+    [(); N].map(|()| server.try_accept_session().unwrap())
 }
 
 #[test]
-fn release_session_tears_down_its_active_pairings() {
+fn unpair_right_after_the_match_signals_teardown() {
+    // given: a matched pair whose streams the caller has not opened yet
     let server = BlindRelayServer::new(BlindRelayServerConfig::default());
-    let token = [0x99; 32];
-    let (teardown_tx, mut teardown_rx) = mpsc::unbounded_channel::<()>();
-
-    let session_a = server.try_accept_session().unwrap();
-    let session_b = server.try_accept_session().unwrap();
-    server.try_pair(session_a, true, token, 1, 0, noop_outbound());
-    server.try_pair(session_b, false, token, 2, 0, noop_outbound());
-    server.mark_active(token, [session_a, session_b], teardown_tx);
+    let token = [0x88; 32];
+    let mut pair = matched(&server, [1, 2], token);
     assert_eq!(server.stats().pairings_active, 1);
 
-    // Releasing *either* session (not just the one that happened to
-    // register second) tears down the shared pairing.
-    server.release_session(session_a);
+    // when: one side cancels it
+    assert_eq!(server.unpair(1, token), UnpairOutcome::Destroyed);
 
-    assert!(teardown_rx.try_recv().is_ok(), "teardown signal not sent");
+    // then: the signal waits for the caller, and nothing is left of the pair
+    assert!(pair.teardown_rx.try_recv().is_ok(), "no teardown signal");
     assert_eq!(server.stats().pairings_active, 0);
+    assert_eq!(server.unpair(2, token), UnpairOutcome::NotFound);
+}
+
+#[test]
+fn a_session_cannot_end_a_pair_of_others() {
+    let server = BlindRelayServer::new(BlindRelayServerConfig::default());
+    let token = [0x89; 32];
+    let mut pair = matched(&server, [1, 2], token);
+
+    assert_eq!(server.unpair(3, token), UnpairOutcome::NotFound);
+
+    assert!(pair.teardown_rx.try_recv().is_err());
+    assert_eq!(server.stats().pairings_active, 1);
+    assert_eq!(server.unpair(2, token), UnpairOutcome::Destroyed);
+}
+
+#[test]
+fn the_token_of_an_active_pair_is_refused_until_the_pair_ends() {
+    // given: an active pair
+    let server = BlindRelayServer::new(BlindRelayServerConfig::default());
+    let token = [0x8a; 32];
+    let mut pair = matched(&server, [1, 2], token);
+
+    // when: both sides of the token come again from other sessions
+    for (id, is_initiator) in [(3, true), (4, false)] {
+        assert!(matches!(
+            server.try_pair(id, is_initiator, token, id, 0, noop_outbound()),
+            PairOutcome::AlreadyPairing
+        ));
+    }
+
+    // then: the first pair is untouched, and its token is free after its end
+    assert!(pair.teardown_rx.try_recv().is_err());
+    let stats = server.stats();
+    assert_eq!((stats.pairings_active, stats.pairings_pending), (1, 0));
+    server.unpair(1, token);
+    let _again = matched(&server, [3, 4], token);
+    assert_eq!(server.stats().pairings_active, 1);
+}
+
+#[test]
+fn a_dropped_pair_leaves_the_table_but_a_newer_one_stays() {
+    // given: a pair that ended, and a newer one with the same token
+    let server = BlindRelayServer::new(BlindRelayServerConfig::default());
+    let token = [0x8b; 32];
+    let old = matched(&server, [1, 2], token);
+    server.unpair(1, token);
+    let new = matched(&server, [3, 4], token);
+
+    // when / then: the end of the old one does not touch the newer one
+    drop(old);
+    server.forget_dropped_pair(token);
+    assert_eq!(server.stats().pairings_active, 1);
+
+    // when / then: a dropped pair leaves the table
+    drop(new);
+    server.forget_dropped_pair(token);
+    assert_eq!(server.stats().pairings_active, 0);
+    assert_eq!(server.unpair(3, token), UnpairOutcome::NotFound);
+}
+
+#[test]
+fn both_sessions_released_right_after_the_match_leave_nothing() {
+    let server = BlindRelayServer::new(BlindRelayServerConfig::default());
+    let ids: [u64; 2] = sessions(&server);
+    let mut pair = matched(&server, ids, [0x99; 32]);
+
+    server.release_session(ids[0]);
+    server.release_session(ids[1]);
+
+    assert!(pair.teardown_rx.try_recv().is_ok(), "no teardown signal");
+    let stats = server.stats();
+    assert_eq!((stats.sessions_active, stats.pairings_active), (0, 0));
 }
 
 #[test]
 fn release_session_only_tears_down_its_own_active_pairings() {
     let server = BlindRelayServer::new(BlindRelayServerConfig::default());
-    let token_a = [0xaa; 32];
-    let token_b = [0xbb; 32];
-    let (teardown_a_tx, mut teardown_a_rx) = mpsc::unbounded_channel::<()>();
-    let (teardown_b_tx, mut teardown_b_rx) = mpsc::unbounded_channel::<()>();
-
-    let session_1 = server.try_accept_session().unwrap();
-    let session_2 = server.try_accept_session().unwrap();
-    let session_3 = server.try_accept_session().unwrap();
-
-    server.try_pair(session_1, true, token_a, 1, 0, noop_outbound());
-    server.try_pair(session_2, false, token_a, 2, 0, noop_outbound());
-    server.mark_active(token_a, [session_1, session_2], teardown_a_tx);
-
-    server.try_pair(session_2, true, token_b, 3, 1, noop_outbound());
-    server.try_pair(session_3, false, token_b, 4, 0, noop_outbound());
-    server.mark_active(token_b, [session_2, session_3], teardown_b_tx);
-
+    let [first, shared, third]: [u64; 3] = sessions(&server);
+    let mut pair_a = matched(&server, [first, shared], [0xaa; 32]);
+    let mut pair_b = matched(&server, [shared, third], [0xbb; 32]);
     assert_eq!(server.stats().pairings_active, 2);
 
-    // Releasing session_1 only affects token_a's pairing (session_1
-    // wasn't part of token_b's pairing).
-    server.release_session(session_1);
+    // The first session is not part of the second pair.
+    server.release_session(first);
 
-    assert!(teardown_a_rx.try_recv().is_ok());
-    assert!(teardown_b_rx.try_recv().is_err());
+    assert!(pair_a.teardown_rx.try_recv().is_ok());
+    assert!(pair_b.teardown_rx.try_recv().is_err());
     assert_eq!(server.stats().pairings_active, 1);
 }
 
@@ -283,7 +322,6 @@ fn idle_pair(token: [u8; 32]) -> (BlindRelayServer, [u64; 2]) {
         server.register_session(id, noop_outbound());
         server.try_pair(id, is_initiator, token, id, 0, noop_outbound());
     }
-    server.mark_active(token, ids, mpsc::unbounded_channel().0);
     std::thread::sleep(PAST_IDLE);
     (server, ids)
 }
@@ -322,12 +360,22 @@ fn the_idle_time_starts_again_when_the_pair_ends() {
 
 #[test]
 fn a_pair_with_a_released_session_does_not_keep_the_other_one() {
-    // given: a pair registered as active after one of its sessions was released
-    let token = [0x7a; 32];
-    let (server, ids) = idle_pair(token);
+    // given: an idle pair that loses one of its sessions
+    let (server, ids) = idle_pair([0x7a; 32]);
     server.release_session(ids[0]);
-    server.mark_active(token, ids, mpsc::unbounded_channel().0);
 
     // when / then: the other session is idle, and the released one does not come back
     assert_eq!(swept(&server), vec![ids[1]]);
+}
+
+#[test]
+fn a_sweep_in_the_middle_of_a_release_does_not_bring_the_session_back() {
+    // given: an idle pair, and a release that has removed the activity of one session but not the pair yet
+    let (server, ids) = idle_pair([0x7b; 32]);
+    let activity = || server.inner.session_activity.lock().unwrap();
+    activity().remove(&ids[0]);
+
+    // when / then: the other session is idle, and the released one does not come back
+    assert_eq!(swept(&server), vec![ids[1]]);
+    assert!(!activity().contains_key(&ids[0]));
 }

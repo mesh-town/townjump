@@ -4,7 +4,7 @@ use super::*;
 use portable_atomic::AtomicU64;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -32,10 +32,11 @@ impl PendingPairing {
     }
 }
 
-/// An already-matched pairing whose data-plane streams the caller has
-/// wired up. Held so [`BlindRelayServer::unpair`] (on an active token) and
+/// An already-matched pairing. Held from the match on, so
+/// [`BlindRelayServer::unpair`] (on an active token) and
 /// [`BlindRelayServer::release_session`] can signal the caller to tear
-/// the streams down — mirrors Node's `session._streams` map.
+/// the streams down, also while it still wires them — mirrors Node's
+/// `session._streams` map.
 pub(super) struct ActivePairing {
     pub(super) session_ids: [u64; 2],
     pub(super) teardown_tx: mpsc::UnboundedSender<()>,
@@ -81,6 +82,14 @@ impl BlindRelayServer {
                 stats: RelayStats::default(),
             }),
         }
+    }
+
+    /// The table of active pairs. Never lock `pairing` while holding it.
+    pub(super) fn active_pairings(&self) -> MutexGuard<'_, HashMap<[u8; 32], ActivePairing>> {
+        self.inner
+            .active_pairings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     /// Current statistics snapshot.
@@ -222,11 +231,7 @@ impl BlindRelayServer {
 
         // Mirrors Node's `_onclose`: destroy every active stream this
         // session was part of.
-        let mut active = self
-            .inner
-            .active_pairings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut active = self.active_pairings();
         active.retain(|_token, pair| {
             if pair.session_ids.contains(&session_id) {
                 let _ = pair.teardown_tx.send(());

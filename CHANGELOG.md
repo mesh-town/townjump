@@ -25,6 +25,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   every 3 s, and announces again when they are lost or every 5 min. An announce that no node accepts is retried
   after 3, 6, 12, 24, 48 s, then every 60 s; an announce that fails with an error (suspended node), every 10 s.
   Before, it announced every 10 to 12 min without pings, and the NAT of the relay closed after a few minutes.
+- Fix: a relay no longer keeps a pair that ended before its streams were ready, or a pair that failed to open. The
+  relay counts a pair as active from the match, so an `unpair` or a closed session always ends it. The relay ignores a
+  `pair` with the token of an active pair, and an `unpair` from a session that is not part of the pair.
+  In peeroxide-dht: `MatchedPairing::teardown_rx` replaces `BlindRelayServer::mark_active`, and
+  `MatchedPairing` is no longer `Clone`.
 
 ## 0.1.62
 

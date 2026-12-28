@@ -2,7 +2,6 @@
 //! Siblings: `accept`, `session`.
 // JS: blind-relay/index.js
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use libudx::{RuntimeHandle, UdxRuntime, UdxSocket, UdxStream};
@@ -14,20 +13,14 @@ use crate::hyperdht::{HyperDhtError, alloc_stream_id};
 use super::session::SessionSockets;
 use super::stop::TaskSet;
 
-/// Shared storage for bridged (active) pairings' raw stream pairs, keyed
-/// by relay token.
-pub(super) type ActiveStreamMap =
-    Arc<tokio::sync::Mutex<HashMap<[u8; 32], (UdxStream, UdxStream)>>>;
-
 /// Consume matched pairings, creating and bridging the two raw UDX
 /// data-plane streams for each (mirrors Node's `createStream()` +
 /// `stream.relayTo(remote.stream)`, both directions).
 ///
-/// Bridged streams are kept in `active`, keyed by token, until an explicit
-/// teardown signal arrives (from `BlindRelayServer::unpair` on an active
-/// pairing, or `release_session` when either side's session closes —
-/// both registered via `BlindRelayServer::mark_active`). Dropping a
-/// `UdxStream` aborts its packet-forwarding task, so removing an entry here is enough to stop forwarding and
+/// The task of a pair holds both streams until the teardown signal of the
+/// [`MatchedPairing`] arrives (`BlindRelayServer::unpair`, or `release_session`
+/// when either side's session closes). Dropping a `UdxStream` aborts its
+/// packet-forwarding task, so dropping the pair is enough to stop forwarding and
 /// free the resources. Each pair's task belongs to the service's `tasks`, so
 /// stopping the service drops every bridged pair too.
 pub(super) async fn bridge_matched_pairings(
@@ -37,42 +30,42 @@ pub(super) async fn bridge_matched_pairings(
     tasks: TaskSet,
     sockets: SessionSockets,
 ) {
-    let active: ActiveStreamMap = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
-
     while let Some(matched) = matched_rx.recv().await {
         let runtime_handle = Arc::clone(&runtime_handle);
         let sockets = sockets.clone();
         let relay = relay.clone();
-        let active = Arc::clone(&active);
-        tasks.spawn(async move {
-            let token = matched.token;
-            let session_ids = [matched.first.session_id, matched.second.session_id];
-            match bridge_one_pairing(runtime_handle, &sockets, &relay, matched).await {
-                Ok(pair) => hold_pair(&active, &relay, token, session_ids, pair).await,
-                Err(e) => {
-                    tracing::debug!(err = %e, "relay: failed to bridge matched pairing");
-                }
-            }
-        });
+        tasks.spawn(bridge_and_hold(runtime_handle, sockets, relay, matched));
     }
 }
 
-/// Register an opened pair as active and keep it until the teardown signal
-/// (unpair from either side, or a session closing), then drop both streams
-/// (stopping forwarding) and free the map entry.
+/// Bridge one matched pairing and hold it until it ends. A pairing that fails to
+/// open leaves the server's table of active pairs.
+pub(super) async fn bridge_and_hold(
+    runtime_handle: Arc<RuntimeHandle>,
+    sockets: SessionSockets,
+    relay: BlindRelayServer,
+    mut matched: MatchedPairing,
+) {
+    match bridge_one_pairing(runtime_handle, &sockets, &relay, &matched).await {
+        Ok(pair) => hold_pair(&relay, &mut matched.teardown_rx, pair).await,
+        Err(e) => {
+            tracing::debug!(err = %e, "relay: failed to bridge matched pairing");
+            let token = matched.token;
+            drop(matched);
+            relay.forget_dropped_pair(token);
+        }
+    }
+}
+
+/// Keep an opened pair until the teardown signal (unpair from either side, or a
+/// session closing; it may be there already), then drop both streams.
 pub(super) async fn hold_pair(
-    active: &ActiveStreamMap,
     relay: &BlindRelayServer,
-    token: [u8; 32],
-    session_ids: [u64; 2],
+    teardown_rx: &mut mpsc::UnboundedReceiver<()>,
     pair: (UdxStream, UdxStream),
 ) {
-    active.lock().await.insert(token, pair);
-    let (teardown_tx, mut teardown_rx) = mpsc::unbounded_channel::<()>();
-    relay.mark_active(token, session_ids, teardown_tx);
-
     let _ = teardown_rx.recv().await;
-    active.lock().await.remove(&token);
+    drop(pair);
     relay.note_stream_closed();
     relay.note_stream_closed();
 }
@@ -81,7 +74,7 @@ pub(super) async fn bridge_one_pairing(
     runtime_handle: Arc<RuntimeHandle>,
     sockets: &SessionSockets,
     relay: &BlindRelayServer,
-    matched: MatchedPairing,
+    matched: &MatchedPairing,
 ) -> Result<(UdxStream, UdxStream), HyperDhtError> {
     let runtime = UdxRuntime::shared(runtime_handle);
     let (Some(first_socket), Some(second_socket)) = (

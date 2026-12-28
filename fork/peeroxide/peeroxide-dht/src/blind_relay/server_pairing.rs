@@ -31,6 +31,12 @@ impl BlindRelayServer {
             .fetch_add(1, Ordering::Relaxed);
 
         let mut pairing = self.inner.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        // Lock order: the pending table, then the active one. A match moves the token between them
+        // under both locks, so `unpair` and `release_session` always find it in one of the two.
+        let mut active = self.active_pairings();
+        if active.contains_key(&token) {
+            return PairOutcome::AlreadyPairing;
+        }
         let pair = pairing.entry(token).or_insert_with(PendingPairing::empty);
 
         if pair.slot(is_initiator).is_some() {
@@ -76,6 +82,14 @@ impl BlindRelayServer {
                 .clone(),
         };
         pairing.remove(&token);
+        let (teardown_tx, teardown_rx) = mpsc::unbounded_channel();
+        active.insert(
+            token,
+            ActivePairing {
+                session_ids: [first.session_id, second.session_id],
+                teardown_tx,
+            },
+        );
 
         // Only the first side ever incremented `pairings_pending`.
         self.inner
@@ -100,32 +114,15 @@ impl BlindRelayServer {
             token,
             first,
             second,
+            teardown_rx,
         })
     }
 
-    /// Register an already-matched pairing's data-plane as active, so a
-    /// later [`Self::unpair`] or [`Self::release_session`] can signal
-    /// `teardown_tx` to tear the bridged streams down. Call once the
-    /// caller (see `relay_service::bridge_one_pairing`) has created and
-    /// wired the two raw streams for a [`MatchedPairing`] returned from
-    /// [`Self::try_pair`].
-    pub fn mark_active(
-        &self,
-        token: [u8; 32],
-        session_ids: [u64; 2],
-        teardown_tx: mpsc::UnboundedSender<()>,
-    ) {
-        self.inner
-            .active_pairings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(
-                token,
-                ActivePairing {
-                    session_ids,
-                    teardown_tx,
-                },
-            );
+    /// Remove the active pair of `token` whose `teardown_rx` the caller has
+    /// dropped. Call after the streams of a [`MatchedPairing`] failed to open.
+    /// A newer pair with the same token stays.
+    pub fn forget_dropped_pair(&self, token: [u8; 32]) {
+        self.remove_active(token, |pair| pair.teardown_tx.is_closed());
     }
 
     /// Cancel a pairing for `session_id`/`token`. See [`UnpairOutcome`].
@@ -141,7 +138,8 @@ impl BlindRelayServer {
         let mut pairing = self.inner.pairing.lock().unwrap_or_else(|e| e.into_inner());
         let Some(pair) = pairing.get_mut(&token) else {
             drop(pairing);
-            return self.unpair_active(token);
+            // Mirrors Node, where `_streams` belongs to the session: a session cannot end a pair of others.
+            return self.remove_active(token, |pair| pair.session_ids.contains(&session_id));
         };
 
         let mut found = false;
@@ -172,19 +170,19 @@ impl BlindRelayServer {
         UnpairOutcome::Cancelled
     }
 
-    /// Look up `token` in the active-pairings table and, if found, signal
-    /// its `teardown_tx` and remove the entry. Shared tail of
-    /// [`Self::unpair`] for the "already matched" case.
-    fn unpair_active(&self, token: [u8; 32]) -> UnpairOutcome {
-        let mut active = self
-            .inner
-            .active_pairings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some(pair) = active.remove(&token) else {
+    /// Remove the active pair of `token` if it passes `ends`, and signal its
+    /// `teardown_tx`.
+    fn remove_active(
+        &self,
+        token: [u8; 32],
+        ends: impl FnOnce(&ActivePairing) -> bool,
+    ) -> UnpairOutcome {
+        let mut active = self.active_pairings();
+        let Some(pair) = active.get(&token).filter(|pair| ends(pair)) else {
             return UnpairOutcome::NotFound;
         };
         let _ = pair.teardown_tx.send(());
+        active.remove(&token);
         self.inner
             .stats
             .pairings_active
@@ -194,13 +192,10 @@ impl BlindRelayServer {
 
     /// Count both sessions of every active pair as active now. The relay does
     /// not read the data of a pair, so it cannot use the data as a sign of
-    /// activity. A pair with a session that is already released does not count.
+    /// activity. A pair with a session released in the meantime does not count.
     fn touch_paired_sessions(&self) {
         let paired: Vec<[u64; 2]> = self
-            .inner
-            .active_pairings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .active_pairings()
             .values()
             .map(|pair| pair.session_ids)
             .collect();

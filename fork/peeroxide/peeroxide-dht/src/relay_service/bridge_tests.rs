@@ -14,14 +14,15 @@ fn noop_outbound() -> mpsc::UnboundedSender<SessionOutbound> {
     mpsc::unbounded_channel().0
 }
 
-/// Server with `TOKEN` matched between sessions 1 (initiator) and 2.
-fn matched_server() -> BlindRelayServer {
+/// Server with `TOKEN` matched between sessions 1 (initiator) and 2, and the matched pair.
+fn matched_server() -> (BlindRelayServer, MatchedPairing) {
     let server = BlindRelayServer::new(BlindRelayServerConfig::default());
     server.try_pair(1, true, TOKEN, 100, 0, noop_outbound());
-    let PairOutcome::Matched(_) = server.try_pair(2, false, TOKEN, 200, 0, noop_outbound()) else {
+    let PairOutcome::Matched(matched) = server.try_pair(2, false, TOKEN, 200, 0, noop_outbound())
+    else {
         panic!("expected Matched");
     };
-    server
+    (server, matched)
 }
 
 async fn loopback() -> (UdxRuntime, UdxSocket) {
@@ -34,40 +35,30 @@ async fn loopback() -> (UdxRuntime, UdxSocket) {
     (runtime, socket)
 }
 
-/// Spawns `hold_pair` and returns once the relay can signal teardown for it.
-async fn held_pair(
+/// Unpair `TOKEN`, then hold `pair` as the task of the service does. The signal is there before the hold starts.
+async fn unpair_then_hold(
     relay: &BlindRelayServer,
-    active: &ActiveStreamMap,
+    matched: &mut MatchedPairing,
     pair: (UdxStream, UdxStream),
-) -> tokio::task::JoinHandle<()> {
-    let (relay, active) = (relay.clone(), Arc::clone(active));
-    tokio::spawn(async move { hold_pair(&active, &relay, TOKEN, [1, 2], pair).await })
-}
-
-async fn unpair_when_active(relay: &BlindRelayServer, session_id: u64) {
-    for _ in 0..200 {
-        if relay.unpair(session_id, TOKEN) == UnpairOutcome::Destroyed {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("pair never became active");
+) {
+    assert_eq!(relay.unpair(1, TOKEN), UnpairOutcome::Destroyed);
+    let hold = hold_pair(relay, &mut matched.teardown_rx, pair);
+    tokio::time::timeout(Duration::from_secs(10), hold)
+        .await
+        .expect("a pair cancelled before the hold must end at once");
 }
 
 #[tokio::test]
 async fn bridge_counts_streams() {
     let (runtime, socket) = loopback().await;
-    let relay = matched_server();
-    let active: ActiveStreamMap = Arc::default();
+    let (relay, mut matched) = matched_server();
 
     let pair = open_pair(&runtime, [&socket, &socket], &relay, [11, 12], [100, 200])
         .await
         .expect("open pair");
     assert_eq!(relay.stats().streams_opened, 2);
 
-    let task = held_pair(&relay, &active, pair).await;
-    unpair_when_active(&relay, 1).await;
-    task.await.expect("hold task");
+    unpair_then_hold(&relay, &mut matched, pair).await;
 
     let stats = relay.stats();
     assert_eq!((stats.streams_closed, stats.pairings_active), (2, 0));
@@ -76,7 +67,7 @@ async fn bridge_counts_streams() {
 #[tokio::test]
 async fn open_pair_with_bad_client_id_counts_an_error() {
     let (runtime, socket) = loopback().await;
-    let relay = matched_server();
+    let (relay, _matched) = matched_server();
     let bad = u64::from(u32::MAX) + 1;
 
     let result = open_pair(&runtime, [&socket, &socket], &relay, [21, 22], [bad, 1]).await;
@@ -90,7 +81,7 @@ async fn open_pair_with_bad_client_id_counts_an_error() {
 async fn failure_in_the_middle_of_wiring_balances_the_stream_counters() {
     let (runtime, socket) = loopback().await;
     let unbound = runtime.create_socket().await.expect("socket");
-    let relay = matched_server();
+    let (relay, _matched) = matched_server();
 
     let result = open_pair(&runtime, [&socket, &unbound], &relay, [41, 42], [100, 200]).await;
 
@@ -106,8 +97,7 @@ async fn failure_in_the_middle_of_wiring_balances_the_stream_counters() {
 #[tokio::test]
 async fn unpair_from_one_side_tears_down_both_streams() {
     let (runtime, socket) = loopback().await;
-    let relay = matched_server();
-    let active: ActiveStreamMap = Arc::default();
+    let (relay, mut matched) = matched_server();
     let alive = Arc::new(());
 
     let mut pair = Vec::new();
@@ -126,11 +116,8 @@ async fn unpair_from_one_side_tears_down_both_streams() {
     let pair = (pair.pop().expect("first"), second);
     assert_eq!(Arc::strong_count(&alive), 3);
 
-    let task = held_pair(&relay, &active, pair).await;
-    unpair_when_active(&relay, 1).await;
-    task.await.expect("hold task");
+    unpair_then_hold(&relay, &mut matched, pair).await;
 
-    assert!(active.lock().await.is_empty(), "bridge entry removed");
     for _ in 0..200 {
         if Arc::strong_count(&alive) == 1 {
             return;
@@ -145,7 +132,6 @@ async fn unpair_from_one_side_tears_down_both_streams() {
 
 mod pair_on_two_sockets {
     use super::*;
-    use crate::hyperdht::HyperDhtError;
     use crate::relay_service::session::SessionSockets;
 
     #[tokio::test]
@@ -154,7 +140,7 @@ mod pair_on_two_sockets {
         let runtime = UdxRuntime::new().expect("runtime");
         let (relay_a, relay_b) = (bound(&runtime).await, bound(&runtime).await);
         let (client_a, client_b) = (bound(&runtime).await, bound(&runtime).await);
-        let relay = matched_server();
+        let (relay, _matched) = matched_server();
         let _bridged = open_pair(&runtime, [&relay_a, &relay_b], &relay, [11, 12], [101, 102])
             .await
             .expect("open pair");
@@ -184,29 +170,20 @@ mod pair_on_two_sockets {
     }
 
     #[tokio::test]
-    async fn pairing_without_a_session_socket_counts_an_error() {
+    async fn a_pair_that_fails_to_open_leaves_the_table() {
         // given: a matched pairing whose sessions have no registered socket
         let runtime = UdxRuntime::new().expect("runtime");
-        let relay = BlindRelayServer::new(BlindRelayServerConfig::default());
-        relay.try_pair(1, true, TOKEN, 100, 0, noop_outbound());
-        let PairOutcome::Matched(matched) =
-            relay.try_pair(2, false, TOKEN, 200, 0, noop_outbound())
-        else {
-            panic!("expected Matched");
-        };
+        let (relay, matched) = matched_server();
+        assert_eq!(relay.stats().pairings_active, 1);
 
-        // when: the bridge is asked to open it
-        let result = bridge_one_pairing(
-            runtime.handle(),
-            &SessionSockets::default(),
-            &relay,
-            matched,
-        )
-        .await;
+        // when: the service bridges it
+        let sockets = SessionSockets::default();
+        bridge_and_hold(runtime.handle(), sockets, relay.clone(), matched).await;
 
-        // then: it fails the way a missing server socket did, and counts the error
-        assert!(matches!(result, Err(HyperDhtError::StreamEstablishment(_))));
-        assert_eq!(relay.stats().streams_errors, 1);
+        // then: the error is counted and the token is free
+        let stats = relay.stats();
+        assert_eq!((stats.streams_errors, stats.pairings_active), (1, 0));
+        assert_eq!(relay.unpair(1, TOKEN), UnpairOutcome::NotFound);
     }
 }
 

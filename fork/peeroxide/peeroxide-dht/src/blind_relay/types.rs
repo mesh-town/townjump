@@ -26,7 +26,11 @@ pub struct MatchedSide {
 /// raw data-plane streams (one per side) and bridge them (e.g. via
 /// `UdxStream::relay_to`, both directions), then notify each side via its
 /// `outbound_tx`.
-#[derive(Debug, Clone)]
+///
+/// The server counts the pair as active from the match, not from the moment
+/// the streams are ready: an `unpair` or a closed session in between ends it
+/// too, and the signal waits in `teardown_rx`.
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct MatchedPairing {
     /// The relay token that was matched.
@@ -35,6 +39,9 @@ pub struct MatchedPairing {
     pub first: MatchedSide,
     /// The side that registered second (completed the match).
     pub second: MatchedSide,
+    /// Gets one message when the pair ends: an `unpair` from either side, or
+    /// a session that closes. The caller then drops both streams.
+    pub teardown_rx: mpsc::UnboundedReceiver<()>,
 }
 
 /// Instructions from the server engine to a session's driver task.
@@ -66,8 +73,9 @@ pub enum SessionOutbound {
 pub enum PairOutcome {
     /// Registered; waiting for the other side of the token.
     Pending,
-    /// This session already has a pairing registered for this token
-    /// (mirrors Node's silent no-op `if (pair.links[+isInitiator]) return`).
+    /// This side of the token is already taken (mirrors Node's silent no-op
+    /// `if (pair.links[+isInitiator]) return`), or the token belongs to an
+    /// active pair.
     AlreadyPairing,
     /// Both sides are now present — caller must wire the data plane.
     Matched(MatchedPairing),
