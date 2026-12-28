@@ -26,6 +26,7 @@ pub(super) fn channel_handle() -> (DhtHandle, UnboundedReceiver<DhtCommand>) {
         suspended: Arc::new(AtomicBool::new(false)),
         session_id: None,
         mode: tokio::sync::watch::channel(super::DhtMode::default()).1,
+        pace: std::sync::Arc::default(),
     };
     (handle, cmd_rx)
 }

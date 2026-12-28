@@ -35,6 +35,39 @@ impl PeeroxideDht {
     pub fn silence_limit(&self, remote: [u8; 32]) -> Option<Duration> {
         self.node.tunnels.silence_limit(remote)
     }
+
+    /// For a device that saves its battery: the node sends its maintenance packets only on [`Self::beat`], so the
+    /// radio wakes once for all of them. These are the keepalives of the tunnels, the pings of the relays that hold
+    /// the record of its server, and the pings and the refresh of the routing table. `false`, the default: each
+    /// packet goes out on its own timer, 3 to 40 s.
+    pub fn set_on_beat(&self, on: bool) {
+        self.node.tunnels.set_on_beat(on);
+        self.node.handle.dht().set_on_beat(on);
+    }
+
+    /// The mode set by [`Self::set_on_beat`].
+    pub fn on_beat(&self) -> bool {
+        self.node.tunnels.on_beat()
+    }
+
+    /// Sends the maintenance packets that are due; nothing unless [`Self::set_on_beat`] is on. Give a beat at least
+    /// every 20 s: the NAT mappings live on these packets. A tunnel written to at the beat sends no keepalive.
+    pub fn beat(&self) {
+        self.node.tunnels.beat();
+        self.node.handle.dht().beat();
+    }
+
+    /// Whether the peer `remote` keeps the tunnels alive on its own beat, so it can sleep between the beats. This node
+    /// then sends it a keepalive only after 25 s without a packet in either direction: when the beats stop, that holds
+    /// the NAT mappings open. While this node is on the beat itself, its keepalives go out on the beat.
+    pub fn set_quiet(&self, remote: [u8; 32], quiet: bool) {
+        self.node.tunnels.set_quiet(remote, quiet);
+    }
+
+    /// The mark set by [`Self::set_quiet`] for the peer `remote`.
+    pub fn is_quiet(&self, remote: [u8; 32]) -> bool {
+        self.node.tunnels.is_quiet(remote)
+    }
 }
 
 impl fmt::Debug for PeeroxideDht {
@@ -167,3 +200,7 @@ mod dht_start_tests;
 #[cfg(test)]
 #[path = "dht_fresh_tests.rs"]
 mod dht_fresh_tests;
+
+#[cfg(test)]
+#[path = "dht_beat_tests.rs"]
+mod beat_tests;

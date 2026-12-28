@@ -224,3 +224,117 @@ async fn read_skips_empty_messages_and_never_returns_them() {
     drop(peer);
     assert!(a.read().await.unwrap().is_none());
 }
+
+/// A stream behind a lock, as the owner of a tunnel holds it: the timer changes while a task waits in a read.
+mod changed_while_a_read_waits {
+    use std::future::poll_fn;
+    use std::pin::Pin;
+    use std::sync::Mutex;
+
+    use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
+
+    use super::super::test_peer::Peer;
+    use super::*;
+
+    type Shared = Arc<Mutex<SecretStream<DuplexStream>>>;
+
+    async fn waiting() -> (Shared, Peer, Instant) {
+        let (stream, peer) = stream_and_peer(8192).await;
+        let shared = Arc::new(Mutex::new(stream));
+        let reader = Arc::clone(&shared);
+        tokio::spawn(poll_fn(move |cx| {
+            let mut byte = [0u8; 1];
+            let mut stream = reader.lock().unwrap();
+            Pin::new(&mut *stream).poll_read(cx, &mut ReadBuf::new(&mut byte))
+        }));
+        (shared, peer, Instant::now())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keep_alive_within_wakes_the_reader_and_then_the_period_goes_on() {
+        let (stream, mut peer, t0) = waiting().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stream
+            .lock()
+            .unwrap()
+            .keep_alive_within(Duration::from_secs(1));
+        for seconds in [2, 7] {
+            let seen = peer.next_frame(t0).await;
+            assert_secs(&seen, seconds);
+            assert_keepalive_frame(&seen);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_before_the_wait_ends_makes_the_keepalive_needless() {
+        let (stream, mut peer, t0) = waiting().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stream
+            .lock()
+            .unwrap()
+            .keep_alive_within(Duration::from_secs(2));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        poll_fn(|cx| Pin::new(&mut *stream.lock().unwrap()).poll_write(cx, b"x"))
+            .await
+            .unwrap();
+        assert_secs(&peer.next_frame(t0).await, 2);
+        assert_secs(&peer.next_frame(t0).await, 7);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn keep_alive_within_leaves_a_silent_stream_silent() {
+    let (mut a, _peer) = stream_and_peer(8192).await;
+    a.set_keep_alive(Duration::ZERO);
+    a.keep_alive_within(Duration::from_secs(1));
+    assert_eq!(a.keep_alive_in(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_period_after_the_end_of_our_side_sends_nothing() {
+    let ((mut a, _), (_b, _)) = session_pair(8192).await;
+    a.shutdown().await.unwrap();
+    a.set_keep_alive(Duration::from_secs(2));
+    assert_eq!(a.keep_alive_in(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quiet_keepalive_waits_while_packets_come_and_starts_when_they_stop() {
+    let (mut a, mut peer) = stream_and_peer(8192).await;
+    a.set_quiet_keep_alive(Duration::from_secs(25));
+    let t0 = Instant::now();
+    let _reader = tokio::spawn(async move { while let Ok(Some(_)) = a.read().await {} });
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        peer.send(b"").await;
+    }
+    for seconds in [85, 110] {
+        let seen = peer.next_frame(t0).await;
+        assert_secs(&seen, seconds);
+        assert_keepalive_frame(&seen);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_just_before_makes_keep_alive_within_needless() {
+    let (mut a, _peer) = stream_and_peer(8192).await;
+    let wait = Duration::from_millis(250);
+    a.set_keep_alive(Duration::from_secs(25));
+    a.write(b"x").await.unwrap();
+    tokio::time::sleep(wait).await;
+    a.keep_alive_within(wait);
+    assert!(a.keep_alive_in() > Some(Duration::from_secs(24)));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    a.keep_alive_within(wait);
+    assert!(a.keep_alive_in() <= Some(wait));
+}
+
+#[tokio::test(start_paused = true)]
+async fn incoming_bytes_do_not_move_the_usual_keepalive() {
+    let (mut a, mut peer) = stream_and_peer(8192).await;
+    let t0 = Instant::now();
+    let _reader = tokio::spawn(async move { while let Ok(Some(_)) = a.read().await {} });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    peer.send(b"").await;
+    assert_secs(&peer.next_frame(t0).await, 5);
+}

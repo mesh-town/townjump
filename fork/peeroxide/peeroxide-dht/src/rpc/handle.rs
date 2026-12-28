@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use libudx::UdxSocket;
 
 use crate::messages::Ipv4Peer;
+use crate::pace::{Pace, PaceWatch};
 use crate::peer::NodeId;
 use crate::query::QueryReply;
 use crate::routing_table::RoutingTable;
@@ -34,6 +35,7 @@ pub struct DhtHandle {
     pub(super) session_id: Option<u64>,
     /// Current mode of the node (see `DhtNode::publish_mode`).
     pub(super) mode: watch::Receiver<DhtMode>,
+    pub(super) pace: Arc<Pace>,
 }
 
 impl DhtHandle {
@@ -102,6 +104,28 @@ impl DhtHandle {
 }
 
 impl DhtHandle {
+    /// Whether the node sends its maintenance packets only on [`Self::beat`]: the pings of the relays that hold the
+    /// record of a server, and the pings and the refresh of the routing table. `false`, the default: each packet
+    /// goes out on its own timer. Answers, searches and announces do not wait for a beat.
+    pub fn set_on_beat(&self, on: bool) {
+        self.pace.set_on_beat(on);
+    }
+
+    /// Sends the maintenance packets that are due; nothing unless [`Self::set_on_beat`] is on. Give a beat at least
+    /// every 20 s: the NAT mappings to the relays live on these packets.
+    pub fn beat(&self) {
+        self.pace.beat();
+    }
+
+    /// How many beats the node got since its start; `None` — its packets go out on their own timers.
+    pub fn beats(&self) -> Option<u64> {
+        self.pace.beats()
+    }
+
+    pub(crate) fn pace_watch(&self) -> PaceWatch {
+        self.pace.watch()
+    }
+
     /// Waits until the node has finished bootstrapping.
     pub async fn bootstrapped(&self) -> Result<(), DhtError> {
         let (tx, rx) = oneshot::channel();

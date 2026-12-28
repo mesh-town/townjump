@@ -12,6 +12,20 @@ use std::time::Duration;
 
 /// hyperdht `connectionKeepAlive`: an empty message after 5 s without a write (client and server).
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(5);
+/// The period when the keepalives go out on a beat of 20 s or less, ours or of the peer: it matters only when the beats stop.
+/// Shorter than the 30 s after which many NATs close a mapping.
+pub(crate) const BEAT_LIMIT: Duration = Duration::from_secs(25);
+
+/// When a tunnel sends its keepalive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeepAlive {
+    /// 5 s after the last write.
+    Timer,
+    /// On the beat of this node, at the latest 25 s after the last write.
+    Beat,
+    /// 25 s after the last packet in either direction: the peer sends on its beat.
+    Quiet,
+}
 
 type Secret = SecretStream<UdxAsyncStream>;
 
@@ -68,6 +82,34 @@ impl Slot {
         if let Some(conn) = lock(&self.conn).as_ref() {
             conn.stream.get_ref().set_silence_limit(limit);
         }
+    }
+
+    /// Sets the keepalive of the live stream; nothing after `kill`. The reader wakes: the stream polls the new timer from its task.
+    pub fn set_keep_alive(&self, mode: KeepAlive) {
+        if let Some(conn) = lock(&self.conn).as_mut() {
+            match mode {
+                KeepAlive::Timer => conn.stream.set_keep_alive(KEEP_ALIVE),
+                KeepAlive::Beat => conn.stream.set_keep_alive(BEAT_LIMIT),
+                KeepAlive::Quiet => conn.stream.set_quiet_keep_alive(BEAT_LIMIT),
+            }
+        }
+        if let Some(reader) = &lock(&self.wakers).read {
+            reader.wake_by_ref();
+        }
+    }
+
+    /// The next keepalive of the live stream goes out `wait` from now, unless something is written before.
+    pub fn keep_alive_within(&self, wait: Duration) {
+        if let Some(conn) = lock(&self.conn).as_mut() {
+            conn.stream.keep_alive_within(wait);
+        }
+    }
+
+    /// Time left to the next keepalive of the live stream, `None` inside — off; `None` after `kill`.
+    #[cfg(test)]
+    pub fn keep_alive_in(&self) -> Option<Option<Duration>> {
+        let guard = lock(&self.conn);
+        Some(guard.as_ref()?.stream.keep_alive_in())
     }
 
     /// The silence limit of the live stream; `None` after `kill`.

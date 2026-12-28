@@ -38,7 +38,12 @@ impl Ticker {
     }
 
     fn refresh(&mut self) {
-        self.sleep.as_mut().reset(Instant::now() + self.period);
+        self.fire_in(self.period);
+    }
+
+    /// Moves the deadline and keeps the waker of the reader that waits.
+    fn fire_in(&mut self, wait: Duration) {
+        self.sleep.as_mut().reset(Instant::now() + wait);
     }
 
     fn is_expired(&mut self, cx: &mut Context<'_>) -> bool {
@@ -65,6 +70,12 @@ impl Ticker {
 /// The two timers of one stream; `None` is off.
 pub(super) struct Timers {
     keep_alive: Option<Ticker>,
+    /// When something left our side for the last time.
+    last_tx: Option<Instant>,
+    /// Incoming bytes move the keepalive too.
+    rx_moves_keep_alive: bool,
+    /// The END of our side went out: the keepalive stays off.
+    tx_ended: bool,
     timeout: Option<Ticker>,
 }
 
@@ -92,12 +103,27 @@ impl Timers {
     pub(super) fn new() -> Self {
         Self {
             keep_alive: Ticker::start(DEFAULT_KEEP_ALIVE),
+            last_tx: None,
+            rx_moves_keep_alive: false,
+            tx_ended: false,
             timeout: None,
         }
     }
 
-    pub(super) fn set_keep_alive(&mut self, period: Duration) {
-        self.keep_alive = Ticker::start(period);
+    pub(super) fn set_keep_alive(&mut self, period: Duration, rx_moves: bool) {
+        self.rx_moves_keep_alive = rx_moves;
+        if !self.tx_ended {
+            self.keep_alive = Ticker::start(period);
+        }
+    }
+
+    pub(super) fn keep_alive_within(&mut self, wait: Duration) {
+        if self.last_tx.is_some_and(|at| at.elapsed() <= wait) {
+            return;
+        }
+        if let Some(ticker) = &mut self.keep_alive {
+            ticker.fire_in(wait);
+        }
     }
 
     pub(super) fn set_timeout(&mut self, period: Duration) {
@@ -106,19 +132,30 @@ impl Timers {
 
     /// Nothing may follow the END of our side: no more keepalives.
     pub(super) fn stop_keep_alive(&mut self) {
+        self.tx_ended = true;
         self.keep_alive = None;
     }
 
     /// Something left our side (JS `_write`: `_keepAliveTimer.refresh()`).
     pub(super) fn tx_sent(&mut self) {
+        self.last_tx = Some(Instant::now());
         if let Some(ticker) = &mut self.keep_alive {
             ticker.refresh();
         }
     }
 
+    /// Time left to the next keepalive; `None` — off.
+    pub(super) fn keep_alive_in(&self) -> Option<Duration> {
+        let ticker = self.keep_alive.as_ref()?;
+        Some(ticker.sleep.deadline() - Instant::now())
+    }
+
     /// Raw bytes arrived (JS `_onrawdata`: `_timeoutTimer.refresh()`).
     pub(super) fn rx_seen(&mut self) {
         if let Some(ticker) = &mut self.timeout {
+            ticker.refresh();
+        }
+        if let (true, Some(ticker)) = (self.rx_moves_keep_alive, &mut self.keep_alive) {
             ticker.refresh();
         }
     }
@@ -145,9 +182,29 @@ fn timed_out_error() -> io::Error {
 impl<T: AsyncRead + AsyncWrite + Unpin> SecretStream<T> {
     /// Send an empty message after `period` without outgoing traffic; zero switches keepalive off.
     ///
-    /// New streams start with [`DEFAULT_KEEP_ALIVE`]. Call from within a Tokio runtime.
+    /// New streams start with [`DEFAULT_KEEP_ALIVE`]. Call from within a Tokio runtime. The period starts
+    /// again; a task that already waits in a read sees the change at its next poll, so wake it. After
+    /// `shutdown` of our side nothing changes: the keepalive stays off.
     pub fn set_keep_alive(&mut self, period: Duration) {
-        self.timers.set_keep_alive(period);
+        self.timers.set_keep_alive(period, false);
+    }
+
+    /// As [`Self::set_keep_alive`], but incoming bytes start the period again too: for a peer that sends on its own
+    /// beat. While its packets come this side sends no keepalive; when they stop, the keepalives of this side hold
+    /// the NAT mapping open.
+    pub fn set_quiet_keep_alive(&mut self, period: Duration) {
+        self.timers.set_keep_alive(period, true);
+    }
+
+    /// Send the next keepalive `wait` from now, unless something is written before or was written during the last
+    /// `wait`; the later ones follow the period again. A task that waits in a read needs no wake. Nothing while the keepalive is off.
+    pub fn keep_alive_within(&mut self, wait: Duration) {
+        self.timers.keep_alive_within(wait);
+    }
+
+    /// Time left to the next keepalive if nothing is written; `None` — the keepalive is off.
+    pub fn keep_alive_in(&self) -> Option<Duration> {
+        self.timers.keep_alive_in()
     }
 
     /// Fail reads and writes with `TimedOut` after `period` without incoming bytes; zero (the

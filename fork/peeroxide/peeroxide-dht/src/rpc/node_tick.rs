@@ -17,6 +17,13 @@ use super::consts::{CMD_FIND_NODE, CMD_PING, RECENT_NODE, REFRESH_TICKS, SLEEPIN
 use super::node::DhtNode;
 use super::requests::StandaloneRequest;
 
+/// Maintenance that waits for its turn: the next tick, or the next beat of a node on the beat.
+#[derive(Default)]
+pub(super) struct MaintenanceDue {
+    pings: bool,
+    refresh: bool,
+}
+
 impl DhtNode {
     pub(super) fn handle_tick(&mut self) {
         if self.is_suspended() {
@@ -43,28 +50,47 @@ impl DhtNode {
         self.adaptive_tick();
 
         if (self.tick & 7) == 0 {
-            self.ping_some();
+            self.due.pings = true;
         }
 
         self.refresh_ticks = self.refresh_ticks.saturating_sub(1);
         if self.refresh_ticks == 0 {
             self.refresh_ticks = REFRESH_TICKS;
+            self.due.refresh = true;
+        }
+
+        if !self.pace.on_beat() {
+            self.run_due();
+        }
+    }
+
+    /// The beat of the owner (`crate::pace`): sends what the ticks since the last beat left.
+    pub(super) fn handle_beat(&mut self) {
+        if self.is_suspended() {
+            return;
+        }
+        self.run_due();
+    }
+
+    fn run_due(&mut self) {
+        let due = std::mem::take(&mut self.due);
+        let empty_table = due.pings && !self.ping_some();
+        if due.refresh || empty_table {
             self.run_refresh();
         }
     }
 
-    fn ping_some(&mut self) {
+    /// `false` — there is no node to ping: the table is empty.
+    fn ping_some(&mut self) -> bool {
         let busy = !self.standalone_tids.is_empty();
 
         let nodes: Vec<(NodeId, String, u16, u64)> = {
             let table = match self.table.lock() {
                 Ok(t) => t,
-                Err(_) => return,
+                Err(_) => return true,
             };
             if table.is_empty() {
-                drop(table);
-                self.run_refresh();
-                return;
+                return false;
             }
             pick_ping_targets(&table, self.tick, busy)
         };
@@ -96,6 +122,7 @@ impl DhtNode {
                 );
             }
         }
+        true
     }
 
     pub(super) fn run_refresh(&mut self) {
@@ -178,3 +205,7 @@ fn pick_ping_targets(
 #[cfg(test)]
 #[path = "node_tick_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "node_beat_tests.rs"]
+mod beat_tests;

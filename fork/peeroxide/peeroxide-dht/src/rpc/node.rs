@@ -15,6 +15,7 @@ use libudx::UdxRuntime;
 
 use crate::io::{Io, IoConfig};
 use crate::messages::Ipv4Peer;
+use crate::pace::{Pace, PaceWatch};
 use crate::peer::{NodeId, peer_id};
 use crate::query::{Query, QueryResult, parse_bootstrap_str};
 use crate::routing_table::RoutingTable;
@@ -28,6 +29,7 @@ use super::nat_check::NatCheck;
 use super::node_adaptive::{adaptive_on, joins_network, node_address, start_mode};
 use super::node_bootstrap::{ResolvedBootstrap, split_bootstrap, suggested_addr};
 use super::node_nat::NodeNat;
+use super::node_tick::MaintenanceDue;
 use super::requests::{DeferredReply, StandaloneRequest, UserRequest};
 use super::types::{DhtConfig, DhtError, DhtMode};
 
@@ -40,6 +42,8 @@ pub(super) struct DhtNode {
     pub(super) local_port: u16,
     pub(super) tick: u64,
     pub(super) refresh_ticks: u64,
+    pub(super) due: MaintenanceDue,
+    pub(super) pace: PaceWatch,
     pub(super) repinging: u32,
     pub(super) bootstrapped: bool,
     pub(super) bootstrap_waiters: Vec<oneshot::Sender<Result<(), DhtError>>>,
@@ -122,6 +126,10 @@ impl DhtNode {
 
                 _ = tick_interval.tick() => {
                     self.handle_tick();
+                },
+
+                () = self.pace.beat() => {
+                    self.handle_beat();
                 },
 
                 Some(reply) = self.deferred_reply_rx.recv() => {
@@ -254,6 +262,7 @@ pub(super) async fn build_node(
     let firewalled = config.firewalled;
 
     let suspended = Arc::new(AtomicBool::new(false));
+    let pace = Arc::<Pace>::default();
     let node = DhtNode {
         io,
         table,
@@ -261,6 +270,8 @@ pub(super) async fn build_node(
         local_port,
         tick: 0,
         refresh_ticks: REFRESH_TICKS,
+        due: MaintenanceDue::default(),
+        pace: pace.watch(),
         repinging: 0,
         bootstrapped: false,
         bootstrap_waiters: Vec::new(),
@@ -302,6 +313,7 @@ pub(super) async fn build_node(
         suspended,
         session_id: None,
         mode,
+        pace,
     };
 
     Ok((node, dht_handle))

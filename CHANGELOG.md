@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- A beat for a device that saves its battery: with `PeeroxideDht::set_on_beat(true)` the node sends its maintenance
+  packets only when the application calls `PeeroxideDht::beat`. These are the keepalives of the tunnels, the pings of the
+  relays that hold the server record, and the pings and the refresh of the routing table. `PeeroxideDht::set_quiet`
+  is for the other side: a peer that keeps the tunnels alive on its beat gets a keepalive only after 25 s without a packet.
+  In peeroxide-dht: `DhtHandle::set_on_beat`, `DhtHandle::beat`, `SecretStream::keep_alive_within`,
+  `SecretStream::set_quiet_keep_alive`. Without these calls nothing changes.
 - A silence limit for a peer that sleeps: `PeeroxideDht::set_silence_limit` keeps the tunnels to that peer open for
   the given time without an answer, and `PeeroxideDht::silence_limit` reads it. The pause between repeats doubles, and
   a packet from the peer brings the next repeat forward. In libudx: `UdxAsyncStream::set_silence_limit`. Without a

@@ -299,3 +299,129 @@ mod silence_limit {
         assert_eq!(limits(&tunnels), [LIMIT]);
     }
 }
+
+mod keepalive_period {
+    use super::*;
+
+    /// Time left to the next keepalive of each live tunnel in whole seconds, rounded up; `None` — off.
+    fn left(tunnels: &Tunnels) -> Vec<Option<u64>> {
+        let live = tunnels.live();
+        let round_up = |left: Duration| left.as_millis().div_ceil(1000) as u64;
+        live.iter()
+            .filter_map(|slot| slot.keep_alive_in())
+            .map(|left| left.map(round_up))
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn follows_the_beat_mode_in_live_and_new_tunnels() {
+        let tunnels = Tunnels::default();
+        let _first = tunnel(&tunnels).await;
+        assert_eq!(left(&tunnels), [Some(5)]);
+        tunnels.set_on_beat(true);
+        let _second = tunnel(&tunnels).await;
+        assert_eq!(left(&tunnels), [Some(25), Some(25)]);
+        tunnels.set_on_beat(false);
+        let _third = tunnel(&tunnels).await;
+        assert_eq!(left(&tunnels), [Some(5), Some(5), Some(5)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_quiet_peer_has_the_long_period_and_others_do_not() {
+        let tunnels = Tunnels::default();
+        let _first = tunnel(&tunnels).await;
+        tunnels.set_quiet(pair::KEY_A, true);
+        assert_eq!(left(&tunnels), [Some(5)]);
+        tunnels.set_quiet(pair::KEY_B, true);
+        let _second = tunnel(&tunnels).await;
+        assert_eq!(left(&tunnels), [Some(25), Some(25)]);
+        tunnels.set_quiet(pair::KEY_B, false);
+        assert_eq!(left(&tunnels), [Some(5), Some(5)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_beat_has_priority_over_a_quiet_peer() {
+        let tunnels = Tunnels::default();
+        let mut ends = tunnel(&tunnels).await;
+        tunnels.set_quiet(pair::KEY_B, true);
+        tunnels.set_on_beat(true);
+        assert_eq!(left(&tunnels), [Some(25)]);
+        tunnels.set_quiet(pair::KEY_B, false);
+        tunnels.set_quiet(pair::KEY_B, true);
+        assert_eq!(left(&tunnels), [Some(25)]);
+        assert!(!packets_move_the_period(&tunnels, &mut ends).await);
+        tunnels.set_on_beat(false);
+        assert!(packets_move_the_period(&tunnels, &mut ends).await);
+    }
+
+    /// Whether a packet from the peer starts the 25 s again.
+    async fn packets_move_the_period(tunnels: &Tunnels, ends: &mut Tunnel) -> bool {
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert_eq!(left(tunnels), [Some(24)]);
+        let (local, remote) = (&mut ends.local.stream, &mut ends.remote.stream);
+        assert_eq!(pair::carry(remote, local, b"beat").await, b"beat");
+        left(tunnels) == [Some(25)]
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_same_mode_again_does_not_start_the_period_again() {
+        let tunnels = Tunnels::default();
+        let _ends = tunnel(&tunnels).await;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        tunnels.set_on_beat(false);
+        tunnels.set_quiet(pair::KEY_B, false);
+        assert_eq!(left(&tunnels), [Some(4)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_beat_brings_the_keepalive_forward_only_on_the_beat() {
+        let tunnels = Tunnels::default();
+        let _ends = tunnel(&tunnels).await;
+        tunnels.beat();
+        assert_eq!(left(&tunnels), [Some(5)]);
+        tunnels.set_on_beat(true);
+        tunnels.beat();
+        assert_eq!(left(&tunnels), [Some(1)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_write_just_before_the_beat_makes_the_keepalive_needless() {
+        let tunnels = Tunnels::default();
+        let mut ends = tunnel(&tunnels).await;
+        tunnels.set_on_beat(true);
+        let (local, remote) = (&mut ends.local.stream, &mut ends.remote.stream);
+        assert_eq!(pair::carry(local, remote, b"ping").await, b"ping");
+        tunnels.beat();
+        assert_eq!(left(&tunnels), [Some(25)]);
+    }
+
+    /// The reader is parked before the change, so the change itself must wake it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_parked_reader_sends_the_keepalive_of_the_beat() {
+        let tunnels = Tunnels::default();
+        let ends = tunnel(&tunnels).await;
+        let (reader, _writer) = tokio::io::split(ends.local.stream);
+        let (parked_tx, parked_rx) = oneshot::channel();
+        let _task = tokio::spawn(pair::read_until_parked(reader, parked_tx));
+        within(STREAM_WAIT, "reader parked in pending", parked_rx)
+            .await
+            .expect("reader finished without parking in pending");
+        tunnels.set_on_beat(true);
+        tunnels.beat();
+        tokio::time::sleep(BEAT_GRACE * 2).await;
+        // The keepalive went out: the timer counts the whole period again.
+        assert_eq!(left(&tunnels), [Some(25)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_aborted_tunnel_is_skipped() {
+        let tunnels = Tunnels::default();
+        let _ends = tunnel(&tunnels).await;
+        let slot = tunnels.live().remove(0);
+        slot.kill();
+        tunnels.set_on_beat(true);
+        tunnels.beat();
+        tunnels.set_quiet(pair::KEY_B, true);
+        assert_eq!(slot.keep_alive_in(), None);
+    }
+}

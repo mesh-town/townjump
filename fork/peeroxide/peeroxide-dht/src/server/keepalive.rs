@@ -15,11 +15,13 @@ use crate::crypto::hash;
 use crate::hyperdht::{HyperDhtHandle, KeyPair};
 use crate::hyperdht_messages::RelayInfo;
 use crate::messages::Ipv4Peer;
+use crate::pace::PaceWatch;
 use crate::rpc::DhtHandle;
 
-/// Pause before each ping round (JS `this._sleeper.pause(3000)`).
+/// Pause before each ping round (JS `this._sleeper.pause(3000)`). A node on the beat (`crate::pace`) pings on the beat.
 const PING_PERIOD: Duration = Duration::from_secs(3);
-/// Ping rounds between full re-announces, ~5 min (JS `for (let i = 0; i < 100; ...)`).
+/// Ping rounds between full re-announces, ~5 min (JS `for (let i = 0; i < 100; ...)`). A round after a beat counts
+/// as all the whole periods it waited: with a beat of 20 s that is a re-announce after 17 beats, ~5.7 min.
 const PINGS_PER_REFRESH: u32 = 100;
 /// Fewer answers than `min(relays, MIN_ACTIVE)` mean the relays are lost (JS `MIN_ACTIVE`).
 const MIN_ACTIVE: usize = 3;
@@ -80,10 +82,11 @@ impl Keepalive {
 
     /// Runs until the actor is gone; `Server` aborts it on `close` and drop.
     pub(super) async fn run(self) {
+        let mut pace = self.dht.dht().pace_watch();
         let mut retries = 0usize;
         loop {
             let step = self.period * RETRY_PERIODS[retries.min(RETRY_PERIODS.len() - 1)];
-            match self.cycle(step).await {
+            match self.cycle(&mut pace, step).await {
                 End::Closed => return,
                 End::Suspended => {}
                 End::Lost | End::Expired => {
@@ -102,18 +105,30 @@ impl Keepalive {
         }
     }
 
-    /// Up to `rounds` rounds, each after `period`; ends at the first unhealthy one. `step` is the
+    /// Up to `rounds` rounds, each after `pause`; ends at the first unhealthy one. `step` is the
     /// time since the start of the cycle (the end of the last announce) after which a round
     /// that finds fewer than `MIN_ACTIVE` relays ends the cycle with `Short`.
-    async fn cycle(&self, step: Duration) -> End {
+    async fn cycle(&self, pace: &mut PaceWatch, step: Duration) -> End {
         let since = Instant::now();
-        for _ in 0..self.rounds {
-            tokio::time::sleep(self.period).await;
+        let mut rounds = 0;
+        while rounds < self.rounds {
+            rounds = self.pause(pace).await.saturating_add(rounds);
             if let Err(end) = self.round(since, step).await {
                 return end;
             }
         }
         End::Expired
+    }
+
+    /// The pause before a ping round; how many periods it took.
+    async fn pause(&self, pace: &mut PaceWatch) -> u32 {
+        let from = Instant::now();
+        pace.due(self.period).await;
+        if !pace.on_beat() {
+            return 1;
+        }
+        let periods = from.elapsed().as_nanos() / self.period.as_nanos().max(1);
+        u32::try_from(periods).unwrap_or(u32::MAX).max(1)
     }
 
     /// Pings every relay the actor holds (none: no packets); `Err(Lost)` when too few answered,
@@ -225,3 +240,7 @@ mod drop_tests;
 #[cfg(test)]
 #[path = "keepalive_early_tests.rs"]
 mod early_tests;
+
+#[cfg(test)]
+#[path = "keepalive_beat_tests.rs"]
+mod beat_tests;
