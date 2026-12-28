@@ -50,16 +50,16 @@ pub(super) async fn process_incoming(
             _ = &mut lp.timers.rto => lp.on_rto(),
             _ = &mut lp.timers.reo => lp.on_reo(),
             _ = &mut lp.timers.zwp => lp.on_zwp(),
+            _ = &mut lp.timers.ack => lp.on_ack_hold(),
         };
         if done == Err(Done::Stop) {
             break;
         }
     }
 
-    lp.inner
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .terminate();
+    let mut guard = lp.inner.lock().unwrap_or_else(|e| e.into_inner());
+    guard.flush_held_ack();
+    guard.terminate();
 }
 
 impl ProcessorLoop {
@@ -162,6 +162,29 @@ impl ProcessorLoop {
             .on_zwp_fire();
         self.timers.arm_zwp(next);
         Ok(())
+    }
+
+    fn on_ack_hold(&mut self) -> Step {
+        let left = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .on_ack_timer(tokio::time::Instant::now());
+        self.timers.arm_ack(left);
+        Ok(())
+    }
+
+    /// A DATA packet was received: starts the timer when its ACK is the first one held.
+    fn watch_held_ack(&mut self) {
+        if self.timers.ack_armed {
+            return;
+        }
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let due = guard.ack_hold.due_in(tokio::time::Instant::now());
+        drop(guard);
+        if due.is_some() {
+            self.timers.arm_ack(due);
+        }
     }
 }
 

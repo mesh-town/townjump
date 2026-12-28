@@ -57,7 +57,7 @@ hypercore-crypto 3.6.1 → 3.7.0, @hyperswarm/secret-stream 6.9.1 → 6.9.2.
 | D5 | UDX-level keepalive (off by default) | only if enabled | not enabled |
 | D6 | Strict SACK block validation | only on malformed packets | predicate `remote_acked ≤ start < end ≤ seq` (mod 2^32) |
 | D7 | RTO, TLP, RTT | timings | the 7th RTO firing → ETIMEDOUT (~13 s), RTT sample 0 → 1; TLP is not implemented |
-| D8 | ACK for every DATA/END synchronously | number and timing of ACKs | ACK on the acknowledgement of our END, as in JS |
+| D8 | ACK for every DATA/END synchronously | number and timing of ACKs | in a flow of DATA, Rust sends one ACK for two packets; ACK on the acknowledgement of our END, as in JS |
 | D9 | `change_remote`, MTU probes | yes | `change_remote` in F11; MTU probes: see D9 |
 | D10 | DESTROY, libudx relay | DESTROY timing; relay — no | mostly no |
 | D11 | hyperdht: server LAN pre-holepunch, LAN-label race with the holepunch (beyond the list) | source address of the handshake reply | the handshake reply source is as in JS |
@@ -294,8 +294,18 @@ Before `connect` the ACK is deferred by the `ack_needed` flag and goes out in `u
 delayed-ACK timer. The number of ACKs grows (one per packet), the timing is immediate. The commit that made it
 synchronous is not identified (probably `bbb5901`, the switch from poll to `uv_udp`).
 
-**Rust:** `process_incoming` sends `send_ack` at the end of the DATA/END branch for every packet, so it matches; there
-is no delay. On the acknowledgement of our END, both JS versions (1.19.2 and 1.21.3) send exactly one ACK (`seq` = next
+**Rust:** a deliberate departure (`libudx/src/native/stream/ack_hold.rs`). In a flow of DATA, one ACK confirms two
+packets. The ACK of a single packet waits at most `ACK_HOLD` = 10 ms for the next one. A long download then needs about
+half as many ACKs. A flow is a series of packets without a pause of 10 ms. Its first `FLOW_START` = 32 packets get their
+own ACKs, so short answers and the start of a download work as in JS.
+
+- The ACK goes out at once for END, a duplicate, a packet above a gap, and a packet that fills a gap. It also goes out at once when the receive window is small or has opened by a step.
+- HEARTBEAT gets its ACK at once, as in JS.
+- When the stream ends without a DESTROY, or moves to another route, a held ACK goes out first.
+- The price: a sender that waits for the ACK of each write can lose up to 10 ms when the last packet of the write is held.
+- The packet format is the same. JS and older Rust peers accept such ACKs: an ACK is cumulative.
+
+On the acknowledgement of our END, both JS versions (1.19.2 and 1.21.3) send exactly one ACK (`seq` = next
 number, `ack` = received) if the peer has not finished; a repeated ACK gets silence; if the peer has finished, silence
 and close.
 

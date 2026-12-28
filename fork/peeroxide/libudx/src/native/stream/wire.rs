@@ -60,8 +60,9 @@ pub(super) fn send_raw(inner: &StreamInner, packet: Vec<u8>) {
     });
 }
 
-/// ACK with the current SACK blocks (JS `send_ack`).
+/// ACK with the current SACK blocks (JS `send_ack`). It also confirms a packet whose ACK was held.
 pub(super) fn send_ack(inner: &StreamInner) {
+    inner.ack_hold.clear();
     let packet = ack_packet(
         inner.remote_id,
         inner.next_send_seq(),

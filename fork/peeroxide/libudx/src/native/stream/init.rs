@@ -38,6 +38,7 @@ impl StreamInner {
             },
             recv_rwnd_cap: DEFAULT_RWND,
             last_sent_window: std::cell::Cell::new(None),
+            ack_hold: ack_hold::AckHold::default(),
             auto,
             budget: fix::env_budget().map(recv_share::RecvShare::new),
             unread: 0,

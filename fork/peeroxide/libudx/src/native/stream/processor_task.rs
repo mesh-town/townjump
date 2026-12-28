@@ -53,6 +53,11 @@ struct Grave {
 
 impl Drop for Grave {
     fn drop(&mut self) {
+        // After `abort()` the loop did not reach its own flush.
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .flush_held_ack();
         linger::bury(&self.entry, &self.inner, &self.home);
     }
 }

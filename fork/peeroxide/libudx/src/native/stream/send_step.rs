@@ -57,12 +57,16 @@ pub(super) fn log_rto_failure(inner: &StreamInner, local_id: u32, closing: bool,
     );
 }
 
-/// Four stream-loop timers; by default all far in the future.
+/// Five stream-loop timers; by default all far in the future.
 pub(super) struct LoopTimers {
     pub(super) rto: Pin<Box<Sleep>>,
     pub(super) pacing: Pin<Box<Sleep>>,
     pub(super) zwp: Pin<Box<Sleep>>,
     pub(super) reo: Pin<Box<Sleep>>,
+    /// The held ACK (`ack_hold.rs`).
+    pub(super) ack: Pin<Box<Sleep>>,
+    /// `ack` is set to a near time. A later packet does not move it, so a flow does not reset a timer per packet.
+    pub(super) ack_armed: bool,
     /// Z: the step timer was armed via `kick_by_timer`, not by `after_step` itself; written only under `UDX_DIAG=z`.
     pub(super) by_kick: bool,
     /// Z: time of the first kick not yet served by a step; written only under `UDX_DIAG=z`.
@@ -77,6 +81,8 @@ impl LoopTimers {
             pacing: far(),
             zwp: far(),
             reo: far(),
+            ack: far(),
+            ack_armed: false,
             by_kick: false,
             kick_at: None,
         }
@@ -92,6 +98,14 @@ impl LoopTimers {
 
     pub(super) fn arm_reo(&mut self, after: Duration) {
         self.reo.as_mut().reset(TokioInstant::now() + after);
+    }
+
+    /// `None` — no ACK is held.
+    pub(super) fn arm_ack(&mut self, after: Option<Duration>) {
+        self.ack_armed = after.is_some();
+        self.ack
+            .as_mut()
+            .reset(TokioInstant::now() + after.unwrap_or(FAR_FUTURE));
     }
 
     pub(super) fn arm_pacing(&mut self, after: Duration) {

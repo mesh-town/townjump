@@ -25,7 +25,7 @@ impl StreamInner {
     }
 
     /// Reply ACK to a confirmed END (JS: "final state packet").
-    /// No reply: the peer has already finished (JS closes the stream), or the packet is DATA/END (the ACK for those already went out).
+    /// No reply: the peer has already finished (JS closes the stream), or the packet is DATA/END (`ack_hold.rs` answers those).
     pub(super) fn ack_confirmed_end(&self, type_flags: u8) {
         if self.remote_ended || type_flags & (FLAG_DATA | FLAG_END) != 0 {
             return;

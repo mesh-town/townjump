@@ -130,3 +130,17 @@ async fn write_in_flight_waits_for_timer() {
         "second DATA went out on the timer"
     );
 }
+
+/// A fired timer that keeps its old time is ready at once again, and the loop would spin.
+#[tokio::test]
+async fn ack_timer_is_put_off_after_it_fired() {
+    // given: the timer fired and no ACK is held
+    let mut lp = ProcessorLoop::new(Arc::new(Mutex::new(stream_inner())), 1);
+    lp.timers.arm_ack(Some(std::time::Duration::ZERO));
+    (&mut lp.timers.ack).await;
+    // when
+    assert_eq!(lp.on_ack_hold(), Ok(()));
+    // then
+    assert!(!lp.timers.ack_armed);
+    assert!(!lp.timers.ack.is_elapsed());
+}

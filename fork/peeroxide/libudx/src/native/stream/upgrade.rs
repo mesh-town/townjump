@@ -66,6 +66,7 @@ impl StreamInner {
         remote_id: u32,
         addr: SocketAddr,
     ) -> Option<oneshot::Receiver<()>> {
+        self.flush_held_ack(); // by the old route: the peer may not accept the new one yet
         if let Some(old) = self.remote_addr {
             self.outgoing.stamp_route(old);
         }

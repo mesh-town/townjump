@@ -219,7 +219,7 @@ impl ProcessorLoop {
     }
 
     /// Data stage; a finished receive side sends DESTROY and ends the loop.
-    async fn finish_data(&self, header: &Header, packet: &IncomingPacket) -> Step {
+    async fn finish_data(&mut self, header: &Header, packet: &IncomingPacket) -> Step {
         if receive::handle_data_packet(&self.inner, header, &packet.data).is_break() {
             let destroy = self
                 .inner
@@ -231,7 +231,7 @@ impl ProcessorLoop {
             }
             return Err(Done::Stop);
         }
-
+        self.watch_held_ack();
         Ok(())
     }
 

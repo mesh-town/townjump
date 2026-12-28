@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 
 use super::*;
 
-/// DATA / END processing (unified, handles combined DATA+END packets): ACK for every DATA/END, and for a duplicate (D8).
+/// DATA / END processing (unified, handles combined DATA+END packets). `ack_hold.rs` chooses when the ACK goes out.
 ///
 /// `Break` means the stream is locally closed and the peer sent new payload: the packet is neither delivered nor
 /// acknowledged, the caller answers with DESTROY and ends the processor. Duplicates and END without payload are
@@ -37,8 +37,9 @@ pub(super) fn handle_data_packet(
         {
             return ControlFlow::Break(());
         }
+        let arrival = guard.note_arrival(header.seq, tokio::time::Instant::now());
         let events = guard.receive_data(header.seq, payload, recv_flags);
-        send_ack(&guard);
+        guard.ack_data(&arrival, is_end);
         // Counted under the lock already held; a send to a gone reader is counted too (nobody reads the stats then).
         guard.read_stats.record(data_bytes(&events));
         guard.zr_tick();

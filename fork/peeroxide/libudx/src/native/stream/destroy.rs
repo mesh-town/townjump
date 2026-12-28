@@ -8,6 +8,7 @@ impl UdxStream {
     pub async fn destroy(mut self) -> Result<()> {
         let destroy_info = {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.ack_hold.clear(); // the DESTROY carries the last `ack`
             if inner.connected {
                 inner.udp.clone().zip(inner.remote_addr).map(|(udp, addr)| {
                     let header = Header {

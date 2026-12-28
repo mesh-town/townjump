@@ -122,7 +122,7 @@ impl StreamInner {
     }
 
     /// The maximum the update step is counted from: the window cannot open wider than the budget.
-    fn update_step_max(&self, old: u32) -> u32 {
+    pub(super) fn update_step_max(&self, old: u32) -> u32 {
         let Some(s) = self.budget.as_ref() else {
             return self.recv_rwnd_max;
         };

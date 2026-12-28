@@ -80,6 +80,8 @@ libudx also has these additions:
   limit. The reference prints every error other than EAGAIN.
 - **Socket setup.** `bind` tries the `SO_RCVBUF` sizes 1 MiB, 512 KiB, 256 KiB and 208 KiB in turn and reads the real
   size back. It also sets "don't fragment" where the platform supports it (`dontfrag`).
+- **Held ACK** (`ack_hold`): in a flow of DATA, one ACK confirms two packets; a held ACK waits at most 10 ms. The
+  reference sends an ACK for every DATA packet. See `docs/spec/deltas.md`, D8.
 - **Per-stream knobs** (`send_knobs`): `set_write_high_watermark` and `set_send_window_max`. The reference has neither;
   the defaults keep its behavior.
 - **Bind hook.** `set_bind_hook` installs a process-wide function that creates the UDP socket for `UdxSocket::bind`.
