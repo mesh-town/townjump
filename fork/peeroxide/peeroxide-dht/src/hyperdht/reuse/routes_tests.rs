@@ -128,6 +128,28 @@ mod route_failed {
     use super::*;
 
     #[tokio::test(start_paused = true)]
+    async fn a_failure_of_an_older_attempt_spares_a_renewed_record() {
+        // given: two attempts over the old address, then a dial that renews the record
+        let fx = setup();
+        let io = fx.socket().await;
+        fx.reuse.add_route(KEY, &io, peer(4001));
+        let old = [(); 2].map(|()| fx.reuse.route(&KEY).expect("route"));
+        fx.reuse.add_route(KEY, &io, peer(4002));
+        // when: both old attempts fail
+        old.iter().for_each(|o| fx.reuse.attempt_failed(&KEY, o));
+        // then: the new address stays, with no failure counted
+        assert_eq!(fx.reuse.route(&KEY).expect("renewed").addr, peer(4002));
+        assert_eq!(fx.reuse.drops(), 0);
+        // and: failures of attempts over the new address still count
+        for left in [true, false] {
+            let new = fx.reuse.route(&KEY).expect("route");
+            fx.reuse.attempt_failed(&KEY, &new);
+            assert_eq!(fx.reuse.route(&KEY).is_some(), left);
+        }
+        assert_eq!(fx.reuse.drops(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn once_with_a_live_lease_keeps_the_route() {
         // given
         let fx = setup();

@@ -19,6 +19,7 @@ mod routes;
 use held::Held;
 pub(crate) use held::Lease;
 use routes::Kept;
+pub(crate) use routes::Route;
 
 /// Delivers a datagram received on a held socket to the node (`SocketAddr` = sender).
 pub(crate) type Forward = Arc<dyn Fn(SocketAddr, Vec<u8>, UdxSocket) + Send + Sync>;
@@ -30,6 +31,8 @@ struct State {
     held: Vec<Held>,
     routes: HashMap<[u8; 32], Vec<Kept>>,
     next_slot: u64,
+    /// Number of the last `add_route`.
+    renewals: u64,
     closed: bool,
 }
 
@@ -44,6 +47,9 @@ struct Inner {
     /// Test hook: the next route retry waits this long before its handshake.
     #[cfg(test)]
     delay_next_route: Mutex<Option<Duration>>,
+    /// Test hook: the next dial waits this long after the handshake that won.
+    #[cfg(test)]
+    delay_next_dial: Mutex<Option<Duration>>,
     /// Test view: how many dials have started.
     #[cfg(test)]
     dials: AtomicU64,
@@ -71,6 +77,7 @@ impl Reuse {
                     held: Vec::new(),
                     routes: HashMap::new(),
                     next_slot: 0,
+                    renewals: 0,
                     closed: false,
                 }),
                 hits: AtomicU64::new(0),
@@ -79,6 +86,8 @@ impl Reuse {
                 fail_next_route: AtomicBool::new(false),
                 #[cfg(test)]
                 delay_next_route: Mutex::new(None),
+                #[cfg(test)]
+                delay_next_dial: Mutex::new(None),
                 #[cfg(test)]
                 dials: AtomicU64::new(0),
                 #[cfg(test)]
@@ -120,6 +129,22 @@ impl Reuse {
     pub(crate) fn take_route_delay(&self) -> Option<Duration> {
         self.inner
             .delay_next_route
+            .lock()
+            .expect("delay lock")
+            .take()
+    }
+
+    /// Test hook: make the next dial wait after the handshake that won.
+    #[cfg(test)]
+    pub(crate) fn delay_next_dial(&self, delay: Duration) {
+        *self.inner.delay_next_dial.lock().expect("delay lock") = Some(delay);
+    }
+
+    /// The armed delay of a dial; disarms it.
+    #[cfg(test)]
+    pub(crate) fn take_dial_delay(&self) -> Option<Duration> {
+        self.inner
+            .delay_next_dial
             .lock()
             .expect("delay lock")
             .take()

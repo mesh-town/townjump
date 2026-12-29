@@ -15,6 +15,8 @@ pub(super) struct Kept {
     pub(super) socket: UdxSocket,
     addr: Ipv4Peer,
     failures: u32,
+    /// Number of the `add_route` that wrote the record last.
+    renewal: u64,
 }
 
 /// A record goes after this many failures in a row, whatever its socket does.
@@ -25,6 +27,7 @@ pub(crate) struct Route {
     pub socket: UdxSocket,
     pub addr: Ipv4Peer,
     pub lease: Option<Lease>,
+    renewal: u64,
 }
 
 impl Reuse {
@@ -36,16 +39,20 @@ impl Reuse {
         if st.closed {
             return;
         }
+        st.renewals += 1;
+        let renewal = st.renewals;
         let records = st.routes.entry(key).or_default();
         match records.iter_mut().find(|k| k.socket.ptr_eq(socket)) {
             Some(known) => {
                 known.addr = addr;
                 known.failures = 0;
+                known.renewal = renewal;
             }
             None => records.push(Kept {
                 socket: socket.clone(),
                 addr,
                 failures: 0,
+                renewal,
             }),
         }
     }
@@ -53,14 +60,14 @@ impl Reuse {
     /// The record with the fewest failures; the last added wins a tie.
     pub(crate) fn route(&self, key: &[u8; 32]) -> Option<Route> {
         let mut st = lock(&self.inner);
-        let (socket, addr) = {
+        let (socket, addr, renewal) = {
             let k = st
                 .routes
                 .get(key)?
                 .iter()
                 .rev()
                 .min_by_key(|k| k.failures)?;
-            (k.socket.clone(), k.addr.clone())
+            (k.socket.clone(), k.addr.clone(), k.renewal)
         };
         self.inner.hits.fetch_add(1, Ordering::Relaxed);
         tracing::debug!(key = ?&key[..4], "reuse: route hit");
@@ -69,13 +76,27 @@ impl Reuse {
             socket,
             addr,
             lease,
+            renewal,
         })
     }
 
-    /// A retry over the record of `key` on `socket` failed; `own_lease`: the attempt itself
-    /// holds a lease on `socket`. The record is dropped on its second failure in a row or when
-    /// no other lease keeps the socket alive (a socket not held, like the node's, has none).
+    /// A retry over `route` of `key` failed. The record is dropped on its second failure in a row
+    /// or when no other lease keeps the socket alive (a socket not held, like the node's, has
+    /// none). A record that `add_route` wrote after the retry began does not count the failure: a
+    /// dial that ran next to the retry has renewed it.
+    pub(crate) fn attempt_failed(&self, key: &[u8; 32], route: &Route) {
+        self.count_failure(key, &route.socket, route.lease.is_some(), route.renewal);
+    }
+
+    /// Test hook: a retry over the record as it is now failed.
+    #[cfg(test)]
     pub(crate) fn route_failed(&self, key: &[u8; 32], socket: &UdxSocket, own_lease: bool) {
+        let renewal = lock(&self.inner).renewals;
+        self.count_failure(key, socket, own_lease, renewal);
+    }
+
+    /// `own_lease`: the attempt itself holds a lease on `socket`; `renewal`: the last one it saw.
+    fn count_failure(&self, key: &[u8; 32], socket: &UdxSocket, own_lease: bool, renewal: u64) {
         let mut st = lock(&self.inner);
         let others =
             find(&st, socket).map(|i| st.held[i].leases.saturating_sub(usize::from(own_lease)));
@@ -85,6 +106,9 @@ impl Reuse {
         let Some(at) = records.iter().position(|k| k.socket.ptr_eq(socket)) else {
             return;
         };
+        if records[at].renewal > renewal {
+            return;
+        }
         records[at].failures += 1;
         let failures = records[at].failures;
         if failures < MAX_FAILURES && others != Some(0) {

@@ -10,6 +10,7 @@ use super::connect_hedge::Route;
 use super::connection::{ConnectResult, PeerConnection};
 use super::handle::HyperDhtHandle;
 use super::keypair::KeyPair;
+use super::reuse::Route as KnownRoute;
 use super::stream::{establish_on_stream, next_stream_id};
 use super::types::HyperDhtError;
 
@@ -59,7 +60,7 @@ impl HyperDhtHandle {
     }
 
     /// PEER_HANDSHAKE straight to the server over the socket of an earlier connection; `None`
-    /// (no route, any failure) leaves the connection to the dial. `Reuse::route_failed` counts
+    /// (no route, any failure) leaves the connection to the dial. `Reuse::attempt_failed` counts
     /// the failure and decides whether the route goes.
     pub(super) async fn retry_route(
         &self,
@@ -70,11 +71,9 @@ impl HyperDhtHandle {
     ) -> Option<PeerConnection> {
         // `route.lease` keeps the socket open until this function returns (JS `ref.active()`).
         let route = self.reuse.route(remote_public_key)?;
-        let own_lease = route.lease.is_some();
-        let _lease = route.lease;
         #[cfg(test)]
         if self.reuse.take_fail_next_route() {
-            return self.route_failed(remote_public_key, &route.socket, own_lease, "injected");
+            return self.route_failed(remote_public_key, &route, "injected");
         }
         #[cfg(test)]
         if let Some(delay) = self.reuse.take_route_delay() {
@@ -83,12 +82,7 @@ impl HyperDhtHandle {
         let via = match Via::open(runtime, &route.socket).await {
             Ok(via) => via,
             Err(e) => {
-                return self.route_failed(
-                    remote_public_key,
-                    &route.socket,
-                    own_lease,
-                    &e.to_string(),
-                );
+                return self.route_failed(remote_public_key, &route, &e.to_string());
             }
         };
         let session = self.dht.session();
@@ -99,20 +93,10 @@ impl HyperDhtHandle {
         let handshaken = match handshaken {
             Ok(h) if !h.hs_result.relayed => h,
             Ok(_) => {
-                return self.route_failed(
-                    remote_public_key,
-                    &route.socket,
-                    own_lease,
-                    "relayed reply",
-                );
+                return self.route_failed(remote_public_key, &route, "relayed reply");
             }
             Err(e) => {
-                return self.route_failed(
-                    remote_public_key,
-                    &route.socket,
-                    own_lease,
-                    &e.to_string(),
-                );
+                return self.route_failed(remote_public_key, &route, &e.to_string());
             }
         };
         // JS `connect.js:547`: the session's other requests stop before the stream is set up.
@@ -125,21 +109,18 @@ impl HyperDhtHandle {
                 self.reuse.route_succeeded(remote_public_key, &route.socket);
                 Some(conn)
             }
-            Err(e) => {
-                self.route_failed(remote_public_key, &route.socket, own_lease, &e.to_string())
-            }
+            Err(e) => self.route_failed(remote_public_key, &route, &e.to_string()),
         }
     }
 
     fn route_failed(
         &self,
         key: &[u8; 32],
-        socket: &UdxSocket,
-        own_lease: bool,
+        route: &KnownRoute,
         why: &str,
     ) -> Option<PeerConnection> {
         tracing::debug!(why, "retry_route: route failed, leaving it to the dial");
-        self.reuse.route_failed(key, socket, own_lease);
+        self.reuse.attempt_failed(key, route);
         None
     }
 

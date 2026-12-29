@@ -148,6 +148,10 @@ impl HyperDhtHandle {
                 // for the routing table, unlike JS `connect.js:547`, which stops the query.
                 session.destroy();
                 self.cache_relays(remote_public_key, &h.remote_payload, tried);
+                #[cfg(test)]
+                if let Some(delay) = self.reuse.take_dial_delay() {
+                    tokio::time::sleep(delay).await;
+                }
                 self.finish_attempt(h, key_pair, remote_public_key, runtime, opts)
                     .await
             }

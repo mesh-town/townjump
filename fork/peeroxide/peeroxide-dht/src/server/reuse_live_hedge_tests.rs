@@ -82,6 +82,34 @@ mod slow_route {
     }
 
     #[tokio::test]
+    async fn a_late_route_that_wins_leaves_one_connection() {
+        within(async {
+            // given: a live first connection; the route is late, and the dial is later still: the
+            // server has answered its handshake
+            let mut fx = setup(Opts::default()).await;
+            let first = fx.when_connect().await;
+            let was = first.client.socket.clone();
+            let reuse = fx.client.handle.reuse.clone();
+            let dials = reuse.dials();
+            reuse.delay_next_route(Duration::from_millis(1300));
+            reuse.delay_next_dial(Duration::from_secs(2));
+            // when: a second connection
+            let second = fx.when_connect().await;
+            // then: the dial ran and lost
+            assert_eq!(reuse.dials(), dials + 1, "the dial did not start");
+            assert!(reuse.take_dial_delay().is_none(), "the dial got no answer");
+            assert!(second.client.socket.ptr_eq(&was), "the route did not win");
+            // and: the lost dial brings no connection to the server
+            let more =
+                tokio::time::timeout(Duration::from_secs(4), fx.server.incoming.recv()).await;
+            assert!(more.is_err(), "the lost dial left a connection");
+            assert!(echoes(second).await, "data did not arrive");
+            drop(first);
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_route_in_the_background_frees_the_punch_filter() {
         within(async {
             // given: a live first connection; the next retry over its route is slow
