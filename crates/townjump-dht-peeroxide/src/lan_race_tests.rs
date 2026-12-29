@@ -1,6 +1,6 @@
 // Tests of the LAN part of the adapter: responder lifecycle, the race of `connect`.
 // Every test has its own group port; nodes without peers talk over loopback, the JS testnet gives a live DHT.
-// ci.yml skips the multicast tests of this module on the hosted macOS runner by exact name.
+// ci-macos.yml skips the multicast tests of this module on the hosted macOS runner by exact name.
 use crate::dht::PeeroxideDht;
 use crate::factory::PeeroxideFactory;
 use crate::node::LanSetup;
