@@ -101,6 +101,23 @@ impl Reuse {
         drop(gone);
     }
 
+    /// Forget the record of `key` on `socket`: its peer no longer reads it.
+    pub(crate) fn drop_route(&self, key: &[u8; 32], socket: &UdxSocket) {
+        let mut st = lock(&self.inner);
+        let Some(records) = st.routes.get_mut(key) else {
+            return;
+        };
+        let Some(at) = records.iter().position(|k| k.socket.ptr_eq(socket)) else {
+            return;
+        };
+        let gone = records.remove(at);
+        if records.is_empty() {
+            st.routes.remove(key);
+        }
+        drop(st);
+        drop(gone);
+    }
+
     /// A retry over the record of `key` on `socket` produced a connection.
     pub(crate) fn route_succeeded(&self, key: &[u8; 32], socket: &UdxSocket) {
         let mut st = lock(&self.inner);

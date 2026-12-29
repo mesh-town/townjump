@@ -20,6 +20,11 @@ struct Fixture {
 }
 
 async fn setup(client_reusable: bool, server_reusable: bool) -> Fixture {
+    setup_on(client_reusable, server_reusable, true).await
+}
+
+/// An open server (`firewalled: false`) awaits the client on the node socket.
+async fn setup_on(client_reusable: bool, server_reusable: bool, firewalled: bool) -> Fixture {
     let cl = cluster(4).await;
     let r = relay(&cl).await;
     let server_opts = ServerOpts {
@@ -27,7 +32,7 @@ async fn setup(client_reusable: bool, server_reusable: bool) -> Fixture {
         reusable_socket: server_reusable,
         ..ServerOpts::default()
     };
-    let served = serve(node(&cl, true).await, &key(1), server_opts).await;
+    let served = serve(node(&cl, firewalled).await, &key(1), server_opts).await;
     let server = served.handle.clone();
     let (tx, accepted) = mpsc::unbounded_channel();
     tokio::spawn(async move {
@@ -148,7 +153,7 @@ async fn a_server_that_does_not_read_its_socket_leaves_no_route() {
         let _first = fx.connect_and_switch().await;
         tokio::time::sleep(Duration::from_secs(6)).await;
         assert_eq!(fx.server.reuse.held_count(), 0, "the server held a socket");
-        assert_eq!(fx.client_routes(), 0);
+        assert_eq!((fx.client_routes(), fx.server_routes()), (0, 0));
         let mut second = fx.connect().await;
         echo(&mut second).await;
         assert_eq!(fx.client.handle.reuse.hits(), 0);
@@ -201,6 +206,18 @@ async fn the_routes_go_with_the_stream() {
         tokio::time::sleep(LINGER + Duration::from_secs(1)).await;
         assert_eq!((fx.client_routes(), fx.server_routes()), (0, 0));
         assert_eq!(fx.client.handle.reuse.held_count(), 0);
+        assert_eq!(fx.server.reuse.held_count(), 0);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_on_its_node_socket_holds_nothing() {
+    within(async {
+        let fx = setup_on(true, true, false).await;
+        let mut conn = fx.connect().await;
+        echo(&mut conn).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(fx.server.reuse.held_count(), 0);
     })
     .await;

@@ -2,7 +2,11 @@
 
 use super::super::super::Learn;
 use super::*;
+use crate::hyperdht::connection::ConnectResult;
 use crate::hyperdht::reuse::LINGER;
+use crate::hyperdht_messages::UdxInfo;
+use crate::messages::Ipv4Peer;
+use crate::noise_wrap::NoiseWrapResult;
 
 const KEY_A: [u8; 32] = [0xa1; 32];
 const KEY_B: [u8; 32] = [0xb2; 32];
@@ -101,5 +105,51 @@ async fn a_closed_stream_ends_the_search_for_a_route() {
         !n.a.handle.reuse.is_held(&a.second),
         "the search held the socket"
     );
+    b.stream.destroy().await.expect("destroy b");
+}
+
+#[tokio::test]
+async fn the_node_socket_is_not_held_after_a_punch_without_a_socket() {
+    let n = net().await;
+    let (mut a, mut b) = sides(&n).await;
+    let result = ConnectResult {
+        remote_public_key: KEY_B,
+        server_address: Ipv4Peer {
+            host: "127.0.0.1".into(),
+            port: b.second_addr.port(),
+        },
+        client_address: Ipv4Peer {
+            host: "127.0.0.1".into(),
+            port: a.second_addr.port(),
+        },
+        is_relayed: false,
+        noise: NoiseWrapResult {
+            is_initiator: true,
+            remote_public_key: KEY_B,
+            holepunch_secret: [0; 32],
+            handshake_hash: [0; 64],
+            tx: [0; 32],
+            rx: [0; 32],
+        },
+        local_stream_id: a.own_id,
+        remote_udx: Some(UdxInfo {
+            version: 1,
+            reusable_socket: true,
+            id: u64::from(b.own_id),
+            seq: 0,
+        }),
+        udx_socket: None,
+    };
+    let socket = a.second.clone();
+    let punch = AbortOnDrop(tokio::spawn(async move { Ok((result, socket)) }));
+    let session = a.session.take().unwrap();
+    let la = Upgrade::spawn_after_punch(a.control.clone(), session, punch, learn(&n.a, KEY_B));
+    let session = b.session.take().unwrap();
+    let _lb = Upgrade::spawn(b.control.clone(), session, punched(&b, &a), None);
+    let direct = tokio::time::timeout(Duration::from_secs(10), becomes_direct(la.path()));
+    assert!(matches!(direct.await, Ok(true)), "a not direct in 10 s");
+    assert_eq!(n.a.handle.reuse.held_count(), 0);
+    assert!(n.a.handle.reuse.route_sockets(&KEY_B).is_empty());
+    a.stream.destroy().await.expect("destroy a");
     b.stream.destroy().await.expect("destroy b");
 }

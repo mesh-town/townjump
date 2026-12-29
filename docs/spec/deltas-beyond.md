@@ -242,5 +242,6 @@ The reference runs one random punch at a time and waits after each one (`server.
 
 The reference keeps the socket and adds the route as soon as the stream moves to the direct path (`connect.js`,
 `onsocket`). This node holds the socket then, but adds the route only after the peer answers a ping on it. A peer that
-does not read its socket after the switch stays silent, and a route to it would delay each new connection by 4 s. A
+does not read its socket after the switch stays silent, and a route to it would delay each new connection by 4 s. It
+asks again 3 s after the first answer and drops the route when the peer went silent. A
 client also takes a route reply that names a relay: the server dials it on the route socket.

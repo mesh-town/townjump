@@ -12,6 +12,8 @@ use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 
 use super::conn::{Pending, finish};
+use super::relay::learn_of;
+use super::test_net::cluster;
 use crate::hyperdht::{LINGER, NodeLimits, PeerConnection, Reuse, alloc_stream_id};
 use crate::noise_wrap::NoiseWrapResult;
 
@@ -123,4 +125,31 @@ async fn the_node_socket_is_never_held() {
     let (reuse, socket, _conn) = finish_without_puzzle(false).await;
     assert!(!reuse.is_held(&socket), "the node socket is held");
     assert_eq!(reuse.route_sockets(&noise().remote_public_key).len(), 1);
+}
+
+#[tokio::test]
+async fn only_a_punch_socket_of_a_reusable_pair_learns_a_route() {
+    let cl = cluster(2).await;
+    let dht = cl.nodes[0].handle.dht().clone();
+    let rt = UdxRuntime::new().expect("runtime");
+    let reuse = Reuse::new(Arc::new(|_, _, _| {}));
+    let cases = [
+        (false, Some(reuse.clone()), false),
+        (true, Some(reuse.clone()), true),
+        (true, None, false),
+    ];
+    for (punch_socket, keep, learns) in cases {
+        let pending = Pending {
+            stream: rt.create_stream(alloc_stream_id()).await.expect("stream"),
+            socket: bound(&rt).await,
+            noise: noise(),
+            remote_udx_id: REMOTE_ID,
+            punch: None,
+            punch_socket,
+            keep,
+            relay: None,
+            limits: NodeLimits::default(),
+        };
+        assert_eq!(learn_of(&pending, dht.clone()).is_some(), learns);
+    }
 }

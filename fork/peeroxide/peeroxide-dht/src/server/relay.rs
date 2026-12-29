@@ -177,6 +177,17 @@ pub(super) async fn serve_direct(
     conn::finish(p, addr, tx).await;
 }
 
+/// What the switch of `p` may learn. The node's own socket is never held: a plan without a
+/// punch runs on it.
+pub(super) fn learn_of(p: &Pending, dht: DhtHandle) -> Option<Learn> {
+    let reuse = p.keep.clone().filter(|_| p.punch_socket)?;
+    Some(Learn {
+        dht,
+        reuse,
+        key: p.noise.remote_public_key,
+    })
+}
+
 async fn serve_relayed(
     p: Pending,
     paired: RelayPaired,
@@ -208,13 +219,7 @@ async fn serve_relayed(
         socket: p.socket.clone(),
         remote_id: p.remote_udx_id,
     };
-    // The node's own socket is never held: a plan without a punch runs on it.
-    let keep = p.keep.clone().filter(|_| p.punch_socket);
-    let learn = keep.map(|reuse| Learn {
-        dht,
-        reuse,
-        key: p.noise.remote_public_key,
-    });
+    let learn = learn_of(&p, dht);
     let link = Upgrade::spawn(control, session, direct, learn);
     let mut path = link.path();
     let secret = conn::session(p.stream, &p.noise, p.limits).await?;
