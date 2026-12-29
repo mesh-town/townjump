@@ -2,7 +2,7 @@
 //! The actor's side of relayed connections: the pair arrived, the connection is served
 //! over the relay, the puzzle outlives the pending slot (`State.relayed`).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -41,7 +41,7 @@ fn on_paired(st: &mut State, id: u64, paired: RelayPaired, internal: &UnboundedS
     pending.relay = None;
     if let Some(punch) = pending.punch.take() {
         punch.relay_ended(true);
-        let deadline = now + INITIAL_TIMEOUT;
+        let deadline = paired_deadline(now, punch.probe_age());
         st.relayed.insert(id, Relayed { punch, deadline });
     }
     let (tx, done) = (st.incoming.clone(), internal.clone());
@@ -81,6 +81,14 @@ pub(super) fn expire_relayed(st: &mut State, now: Instant) {
 pub(super) fn stop_relayed(st: &mut State) {
     let ids: Vec<u64> = st.relayed.keys().copied().collect();
     ids.into_iter().for_each(|id| on_relay_done(st, id));
+}
+
+/// The deadline of a puzzle whose client the relay just paired. The punching round can come
+/// before the pair: then the puzzle already probes, and it keeps the rest of its probe window.
+fn paired_deadline(now: Instant, probe_age: Option<Duration>) -> Instant {
+    let wait = now + INITIAL_TIMEOUT;
+    let rest = probe_age.map(|age| now + PUNCHING_TIMEOUT.saturating_sub(age));
+    rest.map_or(wait, |end| wait.max(end))
 }
 
 /// The deadline once a round started the puzzle: the probe window, or the held relay

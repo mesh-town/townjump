@@ -271,6 +271,11 @@ impl PunchState {
         true
     }
 
+    /// How long the puzzle probes; `None`: no round started it.
+    pub(super) fn probe_age(&self) -> Option<Duration> {
+        self.began.map(|began| began.elapsed())
+    }
+
     fn abort(&mut self, remote_round: u64) -> Round {
         self.round = self.round.max(remote_round);
         match self.seal(&abort_payload(self.round)) {

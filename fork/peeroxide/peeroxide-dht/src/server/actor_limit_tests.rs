@@ -443,5 +443,8 @@ async fn a_relayed_stream_that_closes_reports_no_direct_path() {
     .await;
 }
 
+#[path = "actor_pair_tests.rs"]
+mod pair;
+
 #[path = "actor_proof_tests.rs"]
 mod proof;
