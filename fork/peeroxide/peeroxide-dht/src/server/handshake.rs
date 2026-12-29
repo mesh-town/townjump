@@ -299,7 +299,7 @@ async fn wire(
     if plan != Plan::DialClient {
         arm_hook(&stream, &prep.socket, remote_udx_id, id, internal)?;
         if let Some(punch) = prep.punch.as_mut() {
-            punch.follow(FollowStream::new(id, local_id, internal.clone()));
+            punch.follow(FollowStream::new(id, &stream, internal.clone()));
         }
     }
     let addresses4 = prep.addresses4.clone();

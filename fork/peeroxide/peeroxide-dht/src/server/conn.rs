@@ -217,10 +217,11 @@ pub(super) struct FollowStream {
 }
 
 impl FollowStream {
-    pub(super) fn new(id: u64, stream_id: u32, internal: UnboundedSender<Internal>) -> Self {
+    /// `stream` is our stream of the slot `id`.
+    pub(super) fn new(id: u64, stream: &UdxStream, internal: UnboundedSender<Internal>) -> Self {
         Self {
             id,
-            stream_id,
+            stream_id: stream.local_id(),
             internal,
             moved: Arc::new(Mutex::new(None)),
         }

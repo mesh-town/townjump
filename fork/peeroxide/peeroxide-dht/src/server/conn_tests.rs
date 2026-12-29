@@ -92,7 +92,8 @@ mod follow_frames {
             let rt = UdxRuntime::new().expect("runtime");
             let (b, c) = (bound(&rt).await, bound(&rt).await);
             let (itx, mut irx) = mpsc::unbounded_channel();
-            let cell = FollowStream::new(ID, OWN_STREAM, itx);
+            let stream = rt.create_stream(OWN_STREAM).await.expect("stream");
+            let cell = FollowStream::new(ID, &stream, itx);
             let (ftx, frx) = mpsc::unbounded_channel();
             let own = addr("10.0.0.2:2222");
             for (socket, addr, stream_id) in [
@@ -132,7 +133,8 @@ mod follow_frames {
             let (b, c) = (bound(&rt).await, bound(&rt).await);
             let (addr_b, addr_c) = (addr("10.0.0.1:1111"), addr("10.0.0.2:2222"));
             let (itx, mut irx) = mpsc::unbounded_channel();
-            let cell = FollowStream::new(ID, OWN_STREAM, itx);
+            let stream = rt.create_stream(OWN_STREAM).await.expect("stream");
+            let cell = FollowStream::new(ID, &stream, itx);
             let (ftx, frx) = mpsc::unbounded_channel();
             ftx.send(UdxFrameSeen {
                 socket: b.clone(),
@@ -172,8 +174,10 @@ mod follow_frames {
         #[tokio::test]
         async fn reports_nothing() {
             // given
+            let rt = UdxRuntime::new().expect("runtime");
             let (itx, mut irx) = mpsc::unbounded_channel();
-            let cell = FollowStream::new(ID, OWN_STREAM, itx);
+            let stream = rt.create_stream(OWN_STREAM).await.expect("stream");
+            let cell = FollowStream::new(ID, &stream, itx);
             let (ftx, frx) = mpsc::unbounded_channel();
             drop(ftx);
 

@@ -76,7 +76,7 @@ async fn server_for(client: SocketAddr) -> Server {
     let (itx, irx) = mpsc::unbounded_channel();
     arm_hook(&stream, &primary, CLIENT_ID, ID, &itx).expect("arm_hook");
     let mut state = PunchState::new(puncher, Vec::new());
-    state.follow(FollowStream::new(ID, stream.local_id(), itx.clone()));
+    state.follow(FollowStream::new(ID, &stream, itx.clone()));
     Server {
         state,
         stream,
