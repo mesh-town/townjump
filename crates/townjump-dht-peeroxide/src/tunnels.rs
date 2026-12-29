@@ -4,13 +4,11 @@ use crate::path::bridge_path;
 use crate::slot::{KeepAlive, Slot};
 use crate::stream::wrap_slot;
 use peeroxide_dht::hyperdht::PeerConnection;
+use peeroxide_dht::secret_stream::BEAT_GRACE;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 use townjump_dht::DhtConnection;
-
-/// On the beat a tunnel waits this long for a write of the consumer, which makes the keepalive needless.
-const BEAT_GRACE: Duration = Duration::from_millis(250);
 
 /// Tunnels handed upward: weak references, the consumer owns the stream (dropping the stream frees the slot).
 #[derive(Default)]

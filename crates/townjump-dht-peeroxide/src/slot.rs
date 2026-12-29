@@ -2,7 +2,7 @@
 // See also: tunnels.rs (slot registry), stream.rs (`PeerStream` reads and writes through the slot).
 use libudx::UdxAsyncStream;
 use peeroxide_dht::hyperdht::PeerConnection;
-use peeroxide_dht::secret_stream::SecretStream;
+use peeroxide_dht::secret_stream::{BEAT_LIMIT, SecretStream};
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -12,9 +12,6 @@ use std::time::Duration;
 
 /// hyperdht `connectionKeepAlive`: an empty message after 5 s without a write (client and server).
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(5);
-/// The period when the keepalives go out on a beat of 20 s or less, ours or of the peer: it matters only when the beats stop.
-/// Shorter than the 30 s after which many NATs close a mapping.
-pub(crate) const BEAT_LIMIT: Duration = Duration::from_secs(25);
 
 /// When a tunnel sends its keepalive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

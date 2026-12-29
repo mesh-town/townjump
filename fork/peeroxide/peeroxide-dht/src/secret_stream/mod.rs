@@ -48,4 +48,4 @@ mod timers;
 pub use error::SecretStreamError;
 pub use session::SecretStream;
 pub use split::{SecretStreamReadHalf, SecretStreamWriteHalf};
-pub use timers::DEFAULT_KEEP_ALIVE;
+pub use timers::{BEAT_GRACE, BEAT_LIMIT, DEFAULT_KEEP_ALIVE};

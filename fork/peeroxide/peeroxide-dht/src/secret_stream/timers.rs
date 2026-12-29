@@ -21,6 +21,11 @@ use super::session::SecretStream;
 
 /// Keepalive period of a new stream: hyperdht's `connectionKeepAlive` (5000 ms) for every connection.
 pub const DEFAULT_KEEP_ALIVE: Duration = Duration::from_secs(5);
+/// The period when the keepalives go out on a beat of 20 s or less, ours or of the peer: it matters only when the beats stop.
+/// Shorter than the 30 s after which many NATs close a mapping.
+pub const BEAT_LIMIT: Duration = Duration::from_secs(25);
+/// On the beat a stream waits this long for a write of its owner, which makes the keepalive needless.
+pub const BEAT_GRACE: Duration = Duration::from_millis(250);
 
 /// One timer that restarts its full period on `refresh` (JS `Timeout.refresh()`).
 struct Ticker {
