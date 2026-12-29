@@ -93,6 +93,37 @@ mod two_sockets_for_one_key {
     }
 }
 
+mod drop_route {
+    use super::*;
+
+    /// The sockets of the records under `KEY` are exactly `expected`.
+    fn assert_routes(fx: &Fixture, expected: &UdxSocket) {
+        let left = fx.reuse.route_sockets(&KEY);
+        assert_eq!(left.len(), 1, "one record must stay");
+        assert!(left[0].ptr_eq(expected), "the wrong record stayed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drop_route_of_one_socket_keeps_the_other() {
+        // given: routes on two held sockets under one key, and a socket without a route
+        let fx = setup();
+        let (s1, _lease1) = fx.hold_with_route(KEY).await;
+        let (s2, _lease2) = fx.hold_with_route(KEY).await;
+        let without = fx.socket().await;
+        // when / then: the socket without a route changes nothing
+        fx.reuse.drop_route(&KEY, &without);
+        assert_eq!(fx.reuse.route_sockets(&KEY).len(), 2);
+        fx.reuse.drop_route(&KEY, &s2);
+        assert_routes(&fx, &s1);
+        // and the other way round, on a fresh pair
+        let fx = setup();
+        let (s1, _lease1) = fx.hold_with_route(KEY).await;
+        let (s2, _lease2) = fx.hold_with_route(KEY).await;
+        fx.reuse.drop_route(&KEY, &s1);
+        assert_routes(&fx, &s2);
+    }
+}
+
 mod route_failed {
     use super::*;
 

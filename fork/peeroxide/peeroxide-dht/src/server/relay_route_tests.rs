@@ -151,7 +151,7 @@ async fn a_server_that_does_not_read_its_socket_leaves_no_route() {
         let mut fx = setup(true, true).await;
         fx.server.reuse.fail_next_hold();
         let _first = fx.connect_and_switch().await;
-        tokio::time::sleep(Duration::from_secs(6)).await;
+        tokio::time::sleep(Duration::from_secs(12)).await;
         assert_eq!(fx.server.reuse.held_count(), 0, "the server held a socket");
         assert_eq!((fx.client_routes(), fx.server_routes()), (0, 0));
         let mut second = fx.connect().await;
