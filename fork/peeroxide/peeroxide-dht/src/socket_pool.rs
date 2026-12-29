@@ -27,7 +27,7 @@ use requests::spawn_request_forwarder;
 pub(crate) use requests::{DHT_REQUEST_QUEUE, DhtRequestSeen};
 #[path = "socket_pool_classify.rs"]
 mod classify;
-pub(crate) use classify::{InboundClass, classify_inbound};
+pub(crate) use classify::{InboundClass, classify_inbound, named_stream};
 
 const HOLEPUNCH_MSG: &[u8] = &[0];
 const HOLEPUNCH_TTL: u32 = 5;
@@ -43,10 +43,12 @@ pub enum SocketPoolError {
 
 pub type Result<T> = std::result::Result<T, SocketPoolError>;
 
-/// A UDX frame that reached a pooled socket: the socket (a clone) and the sender's address.
+/// A UDX frame that reached a pooled socket: the socket (a clone), the sender's address and the
+/// stream of the receiver that the frame names.
 pub(crate) struct UdxFrameSeen {
     pub(crate) socket: UdxSocket,
     pub(crate) addr: SocketAddr,
+    pub(crate) stream_id: u32,
 }
 
 type FrameSink = (UdxSocket, mpsc::UnboundedSender<UdxFrameSeen>);
@@ -161,6 +163,7 @@ async fn route_messages(
                     let seen = UdxFrameSeen {
                         socket: socket.clone(),
                         addr: dgram.addr,
+                        stream_id: named_stream(&dgram.data),
                     };
                     if tx.send(seen).is_err() {
                         frames = None;

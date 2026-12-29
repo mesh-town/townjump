@@ -31,3 +31,9 @@ pub(crate) fn classify_inbound(buf: &[u8]) -> InboundClass {
         _ => InboundClass::Drop,
     }
 }
+
+/// The stream id in the header of a UDX frame: bytes 4..8, little-endian. A frame has 20 bytes or more.
+pub(crate) fn named_stream(frame: &[u8]) -> u32 {
+    let id = frame.get(4..8).and_then(|b| b.try_into().ok());
+    id.map_or(0, u32::from_le_bytes)
+}

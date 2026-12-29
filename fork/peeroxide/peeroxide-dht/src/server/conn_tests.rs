@@ -81,6 +81,47 @@ mod adopt_moved_socket {
 mod follow_frames {
     use super::*;
 
+    const OWN_STREAM: u32 = 77;
+
+    mod a_frame_of_another_stream {
+        use super::*;
+
+        #[tokio::test]
+        async fn does_not_move_the_connection() {
+            // given
+            let rt = UdxRuntime::new().expect("runtime");
+            let (b, c) = (bound(&rt).await, bound(&rt).await);
+            let (itx, mut irx) = mpsc::unbounded_channel();
+            let cell = FollowStream::new(ID, OWN_STREAM, itx);
+            let (ftx, frx) = mpsc::unbounded_channel();
+            let own = addr("10.0.0.2:2222");
+            for (socket, addr, stream_id) in [
+                (b, addr("10.0.0.1:1111"), OWN_STREAM + 1),
+                (c.clone(), own, OWN_STREAM),
+            ] {
+                let seen = UdxFrameSeen {
+                    socket,
+                    addr,
+                    stream_id,
+                };
+                ftx.send(seen).ok();
+            }
+
+            // when
+            timeout(WAIT, follow_frames(cell.clone(), frx))
+                .await
+                .expect("follow_frames returns");
+
+            // then
+            let held = cell.moved_socket().expect("cell holds a socket");
+            assert!(held.ptr_eq(&c), "the socket of the own frame");
+            let Some(Internal::Arrived { addr, .. }) = irx.try_recv().ok() else {
+                panic!("expected Arrived");
+            };
+            assert_eq!(addr, own);
+        }
+    }
+
     mod two_frames_in_the_channel {
         use super::*;
 
@@ -91,16 +132,18 @@ mod follow_frames {
             let (b, c) = (bound(&rt).await, bound(&rt).await);
             let (addr_b, addr_c) = (addr("10.0.0.1:1111"), addr("10.0.0.2:2222"));
             let (itx, mut irx) = mpsc::unbounded_channel();
-            let cell = FollowStream::new(ID, itx);
+            let cell = FollowStream::new(ID, OWN_STREAM, itx);
             let (ftx, frx) = mpsc::unbounded_channel();
             ftx.send(UdxFrameSeen {
                 socket: b.clone(),
                 addr: addr_b,
+                stream_id: OWN_STREAM,
             })
             .expect("send b");
             ftx.send(UdxFrameSeen {
                 socket: c,
                 addr: addr_c,
+                stream_id: OWN_STREAM,
             })
             .expect("send c");
 
@@ -130,7 +173,7 @@ mod follow_frames {
         async fn reports_nothing() {
             // given
             let (itx, mut irx) = mpsc::unbounded_channel();
-            let cell = FollowStream::new(ID, itx);
+            let cell = FollowStream::new(ID, OWN_STREAM, itx);
             let (ftx, frx) = mpsc::unbounded_channel();
             drop(ftx);
 

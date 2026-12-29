@@ -210,14 +210,17 @@ pub(super) fn arm_hook(
 #[derive(Clone)]
 pub(super) struct FollowStream {
     id: u64,
+    /// Our stream: a frame of the client names it.
+    stream_id: u32,
     internal: UnboundedSender<Internal>,
     moved: Arc<Mutex<Option<UdxSocket>>>,
 }
 
 impl FollowStream {
-    pub(super) fn new(id: u64, internal: UnboundedSender<Internal>) -> Self {
+    pub(super) fn new(id: u64, stream_id: u32, internal: UnboundedSender<Internal>) -> Self {
         Self {
             id,
+            stream_id,
             internal,
             moved: Arc::new(Mutex::new(None)),
         }
@@ -230,15 +233,19 @@ impl FollowStream {
     }
 }
 
-/// Waits for the first UDX frame on a puzzle socket: stores its socket, then tells the actor the
-/// client arrived. Returns after that frame (dropping `frames` closes the sinks of the pool); no
-/// frame, no event.
+/// Waits for the first UDX frame of our stream on a puzzle socket: stores its socket, then tells the
+/// actor the client arrived. Returns after that frame (dropping `frames` closes the sinks of the
+/// pool); no frame, no event. A frame that names another stream is not from this client.
 pub(super) async fn follow_frames(
     f: FollowStream,
     mut frames: mpsc::UnboundedReceiver<UdxFrameSeen>,
 ) {
-    let Some(seen) = frames.recv().await else {
-        return;
+    let seen = loop {
+        match frames.recv().await {
+            Some(seen) if seen.stream_id == f.stream_id => break seen,
+            Some(seen) => tracing::debug!(addr = %seen.addr, "server: a frame of another stream"),
+            None => return,
+        }
     };
     let mut cell = f.moved.lock().unwrap_or_else(|e| e.into_inner());
     *cell = Some(seen.socket);

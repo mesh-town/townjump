@@ -131,6 +131,7 @@ mod udx_frame_sink {
                 seen.addr, client.addr,
                 "the sink must carry the sender's address"
             );
+            assert_eq!(seen.stream_id, 12345, "the stream that the frame names");
         }
 
         #[tokio::test]

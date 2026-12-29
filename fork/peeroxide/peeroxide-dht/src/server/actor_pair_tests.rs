@@ -82,14 +82,19 @@ async fn news_of_a_frame(
     let (tell, mut news) = oneshot::channel();
     let record = st.relayed.get_mut(&4).expect("a record");
     record.moved = Some(tell);
-    let follow = FollowStream::new(4, internal.clone());
+    let follow = FollowStream::new(4, 77, internal.clone());
     record.punch.follow(follow.clone());
     let addr = "203.0.113.5:6000".parse().expect("address");
     let notice = match socket {
         Some(socket) => {
             let (tx, frames) = mpsc::unbounded_channel();
             let socket = socket.clone();
-            tx.send(UdxFrameSeen { socket, addr }).ok();
+            let seen = UdxFrameSeen {
+                socket,
+                addr,
+                stream_id: 77,
+            };
+            tx.send(seen).ok();
             follow_frames(follow, frames).await;
             notices.recv().await.expect("a notice")
         }
@@ -124,6 +129,56 @@ async fn a_client_on_the_first_socket_is_no_news() {
         assert!(news_of_a_frame(&mut st, &pool, None).await.is_none());
         let record = st.relayed.get(&4).expect("a record");
         assert!(record.moved.is_some(), "a later frame can still be news");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paired_client_on_another_socket_reaches_the_switch() {
+    within(async {
+        let cl = cluster(3).await;
+        let mut st = idle_state(&cl).await;
+        let pool = SocketPool::new("127.0.0.1".into());
+        let (id, error) = call_with_a_relay(&mut st, &pool, b"slot").await;
+        assert_eq!(error, 0);
+        let slot = st.table.get_mut(id).expect("a slot");
+        let (control, stream_id) = (slot.stream.control(), slot.stream.local_id());
+        // given: the relay paired the client
+        let relay = pool.acquire(&st.rt).await.expect("socket").socket.clone();
+        let (session, _alive) = RelaySession::probe();
+        let paired = RelayPaired {
+            relay_addr: "127.0.0.1:9".parse().expect("address"),
+            socket: relay,
+            remote_id: 1,
+            session,
+        };
+        let (internal, mut notices) = mpsc::unbounded_channel();
+        let paired = Ok(paired);
+        on_internal(&mut st, Internal::RelayPaired { id, paired }, &internal).await;
+        // when: a frame of the client comes to another socket of the punch
+        let follow = FollowStream::new(id, stream_id, internal.clone());
+        let record = st.relayed.get_mut(&id).expect("a record");
+        record.punch.follow(follow.clone());
+        let socket = pool.acquire(&st.rt).await.expect("socket").socket.clone();
+        let addr: SocketAddr = "127.0.0.1:10".parse().expect("address");
+        let (tx, frames) = mpsc::unbounded_channel();
+        let seen = UdxFrameSeen {
+            socket,
+            addr,
+            stream_id,
+        };
+        tx.send(seen).ok();
+        follow_frames(follow, frames).await;
+        let notice = notices.recv().await.expect("a notice");
+        on_internal(&mut st, notice, &internal).await;
+        // then: the stream goes to the client, not to the relay
+        for _ in 0..50 {
+            if control.remote().is_some_and(|(to, _)| to == addr) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the stream stays at {:?}", control.remote());
     })
     .await;
 }
