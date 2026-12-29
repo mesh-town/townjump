@@ -24,6 +24,7 @@ pub(super) fn on_relay_paired(
             tracing::debug!(err = %e, "server: relay aborted");
             if let Some(pending) = st.table.get_mut(id) {
                 pending.relay = None;
+                pending.punch.iter().for_each(|p| p.relay_ended(false));
             }
         }
         Ok(paired) => on_paired(st, id, paired, internal),
@@ -39,11 +40,20 @@ fn on_paired(st: &mut State, id: u64, paired: RelayPaired, internal: &UnboundedS
     st.table.clear_later(id, now);
     pending.relay = None;
     if let Some(punch) = pending.punch.take() {
+        punch.relay_ended(true);
         let deadline = now + INITIAL_TIMEOUT;
         st.relayed.insert(id, Relayed { punch, deadline });
     }
     let (tx, done) = (st.incoming.clone(), internal.clone());
     crate::spawn_unit::spawn_unit(relay::finish_relayed(pending, paired, id, done, tx));
+}
+
+/// The relayed connection of slot `id` went direct (`direct`) or closed.
+pub(super) fn on_relay_ended(st: &mut State, id: u64, direct: bool) {
+    if let Some(relayed) = st.relayed.get(&id).filter(|_| direct) {
+        relayed.punch.path_is_direct();
+    }
+    on_relay_done(st, id);
 }
 
 /// The relayed connection is direct or closed: its puzzle is no longer needed.
@@ -60,7 +70,10 @@ pub(super) fn expire_relayed(st: &mut State, now: Instant) {
         .filter(|(_, r)| r.deadline <= now)
         .map(|(id, _)| *id)
         .collect();
-    due.into_iter().for_each(|id| on_relay_done(st, id));
+    due.into_iter().for_each(|id| {
+        st.relayed.get(&id).iter().for_each(|r| r.punch.expired());
+        on_relay_done(st, id);
+    });
 }
 
 /// Destroys every puzzle of a relayed connection.

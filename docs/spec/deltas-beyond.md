@@ -1,4 +1,4 @@
-# Wire deltas, part 2: hyperdht, encodings, relay (D11-D16)
+# Wire deltas, part 2: hyperdht, encodings, relay (D11-D17)
 
 Continues [deltas.md](deltas.md): the audience, reference versions, terms and summary table are there. These sections go
 beyond the version changes proper.
@@ -223,3 +223,17 @@ The client ends the final holepunch round at once in three cases, as the referen
   queue wins.
 - Not changed: the same codes in the probe rounds (no server sends them) and a final reply that fails to decrypt
   (reference: `HOLEPUNCH_INVALID`; only a corrupted reply).
+
+## D17. hyperdht: the passive side replaces the old punches of a client
+
+The reference runs one random punch at a time and waits after each one (`server.js:587-611`). This node differs:
+- A punch takes a place when the own NAT or the NAT of the client is random. A node with a random NAT runs up to three
+  such punches at a time.
+- A new call of a client stops all its old punches when the own NAT is random, or when a relay can reach the client and
+  no direct path to it is proven. In all other cases the dials of a client run side by side.
+- A relay can reach the client when its last relay pair worked. A failed pair means that it cannot. The node remembers
+  this for 10 min. With no such memory, the handshake names a relay or it does not. To refuse the punch of a
+  handshake that names no relay, the node trusts a pair that worked for 1 min only: the relay can be dead by then.
+- A direct path to the client is a proof for 10 min. A punch that runs out of time removes an older proof.
+- A node that saves its battery (`set_on_beat`) starts no punch with a random NAT when a relay can reach the client:
+  the client gets `TRY_LATER`.

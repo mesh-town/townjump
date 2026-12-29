@@ -16,6 +16,8 @@ use crate::hyperdht_messages::RelayThroughInfo;
 use crate::messages::Ipv4Peer;
 
 pub(crate) use link::RelayLink;
+#[cfg(test)]
+pub(crate) use pair::RelaySession;
 pub(crate) use pair::{RelayPaired, pair_via_relay};
 pub(crate) use select::gate_punch;
 pub use select::{HolepunchFilter, HolepunchInput, RelayThrough};

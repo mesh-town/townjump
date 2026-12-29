@@ -2,6 +2,7 @@
 //! Relay role of the server: the relay we announce and who initiates the pair
 //! (JS `server.js` 370-390 announcement, 412-421 decision).
 
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use libudx::UdxRuntime;
@@ -156,8 +157,21 @@ pub(super) async fn finish_relayed(
     tx: mpsc::Sender<PeerConnection>,
 ) {
     if serve_relayed(p, paired, id, &internal, tx).await.is_none() {
-        let _ = internal.send(Internal::RelayDone { id });
+        let _ = internal.send(Internal::RelayDone { id, direct: false });
     }
+}
+
+/// Serves a client that reached us before the relay did. The puzzle is with the actor, so
+/// `finish` cannot stop it or note the direct path.
+pub(super) async fn serve_direct(
+    p: Pending,
+    addr: SocketAddr,
+    id: u64,
+    internal: &UnboundedSender<Internal>,
+    tx: mpsc::Sender<PeerConnection>,
+) {
+    let _ = internal.send(Internal::RelayDone { id, direct: true });
+    conn::finish(p, addr, tx).await;
 }
 
 async fn serve_relayed(
@@ -174,17 +188,17 @@ async fn serve_relayed(
         session,
     } = paired;
     let connected = p.stream.connect(&socket, remote_id, relay_addr).await;
+    let control = p.stream.control();
+    // A client that arrived first keeps its address, and `connect` fails on its stream.
+    if let Some((addr, _)) = control.remote().filter(|(a, _)| *a != relay_addr) {
+        tracing::debug!(%addr, "server: client arrived first, relay dropped");
+        drop(session);
+        serve_direct(p, addr, id, internal, tx).await;
+        return Some(());
+    }
     connected
         .inspect_err(|e| tracing::debug!(err = %e, "server: relay connect failed"))
         .ok()?;
-    let control = p.stream.control();
-    let (addr, _) = control.remote()?;
-    if addr != relay_addr {
-        tracing::debug!(%addr, "server: client arrived first, relay dropped");
-        drop(session);
-        conn::finish(p, addr, tx).await;
-        return Some(());
-    }
     let closed = control.closed();
     let direct = DirectSource::PathHook {
         socket: p.socket.clone(),
@@ -198,11 +212,11 @@ async fn serve_relayed(
     conn.set_relay(link);
     let done = internal.clone();
     crate::spawn_unit::spawn_unit(async move {
-        tokio::select! {
-            _ = closed => {}
-            _ = path.wait_for(|now| *now == RelayPath::Direct) => {}
-        }
-        let _ = done.send(Internal::RelayDone { id });
+        let direct = tokio::select! {
+            _ = closed => false,
+            seen = path.wait_for(|now| *now == RelayPath::Direct) => seen.is_ok(),
+        };
+        let _ = done.send(Internal::RelayDone { id, direct });
     });
     if tx.try_send(conn).is_err() {
         tracing::debug!("server: incoming channel is full or closed, relayed connection dropped");

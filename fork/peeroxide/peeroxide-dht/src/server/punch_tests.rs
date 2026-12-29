@@ -27,6 +27,9 @@ fn state(round: u64) -> PunchState {
         follow: None,
         lan_hosts: Vec::new(),
         relayed: false,
+        on_beat: false,
+        caller: None,
+        began: None,
     }
 }
 

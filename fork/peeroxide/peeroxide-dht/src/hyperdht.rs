@@ -60,6 +60,8 @@ pub(crate) use connect_finish::is_addr_private;
 pub(crate) use connect_lan::{LAN_PROBE_DEADLINE, LanProbe, LanRewrite};
 #[cfg(test)]
 pub(crate) use lan_probe::LanProbes;
+#[cfg(test)]
+pub(crate) use relay::RelaySession;
 pub(crate) use relay::{AbortOnDrop, DirectSource, RelayPaired, Upgrade, pair_via_relay};
 #[cfg(test)]
 pub(crate) use reuse::LINGER;

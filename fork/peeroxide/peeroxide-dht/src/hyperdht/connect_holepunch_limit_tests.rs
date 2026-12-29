@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::holepuncher::Holepuncher;
+use crate::hyperdht::HolepunchFilter;
 use crate::hyperdht_messages::FIREWALL_RANDOM;
 
 /// All three places of the node, held by punchers as punches for callers hold them.
@@ -22,7 +23,7 @@ async fn taken_place(h: &Harness) -> Holepuncher {
         .expect("puncher");
     p.count_random_punches(&h.handle.random_punches);
     p.nat.firewall = FIREWALL_RANDOM;
-    assert!(p.reserve_random_place(), "a place is free");
+    assert!(p.reserve_random_place(false), "a place is free");
     p
 }
 
@@ -115,4 +116,53 @@ async fn own_dials_do_not_take_the_place() {
         let _ = node.handle.dht.destroy().await;
     }
     drop(h.hole);
+}
+
+/// As [`random_peer_relay`], but the answer comes late, so the samples of the dialer are there first.
+fn late_relay(h: &mut Harness) {
+    let mut rx = std::mem::replace(&mut h.relay_rx, tokio::sync::mpsc::unbounded_channel().1);
+    let sock = h.relay_sock.clone();
+    tokio::spawn(async move {
+        while let Some(d) = rx.recv().await {
+            if d.data.len() > 1 {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                if let Some(bytes) = relay_reply(&d, &FinalReply::default()) {
+                    let _ = sock.send_to(&bytes, d.addr);
+                }
+            }
+        }
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_filter_sees_the_nat_kind_from_the_samples() {
+    let mut h = harness_with(false).await;
+    let nodes = samplers(&h).await;
+    late_relay(&mut h);
+    let (seen, mut kind) = tokio::sync::mpsc::unbounded_channel();
+    let filter = HolepunchFilter::new(move |input| {
+        let _ = seen.send(input.local_firewall);
+        false
+    });
+    let (nw, payload) = (nw_result(), remote_payload());
+    let out = h.handle.run_holepunch_rounds(
+        &nw,
+        &payload,
+        &h.relay,
+        &[9; 32],
+        &h.relay,
+        &h.runtime,
+        1,
+        Some(&filter),
+    );
+    let out = tokio::time::timeout(Duration::from_secs(10), out).await;
+    assert!(matches!(
+        out.expect("the rounds end"),
+        Err(HyperDhtError::HolepunchAborted)
+    ));
+    assert_eq!(kind.recv().await, Some(FIREWALL_CONSISTENT));
+
+    for node in nodes.iter().chain([&h]) {
+        let _ = node.handle.dht.destroy().await;
+    }
 }

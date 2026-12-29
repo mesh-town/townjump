@@ -91,6 +91,7 @@ pub struct Holepuncher {
 mod addresses;
 mod lifecycle;
 mod probes;
+mod random_callers;
 mod random_limit;
 mod recv_adapter;
 mod remote;
@@ -98,7 +99,7 @@ mod sampling;
 
 pub use addresses::match_address;
 use random_limit::RandomPlace;
-pub(crate) use random_limit::RandomPunches;
+pub(crate) use random_limit::{CallerPath, RandomPunches};
 use recv_adapter::spawn_recv_adapter_for_socket;
 pub(crate) use sampling::SampleProgress;
 

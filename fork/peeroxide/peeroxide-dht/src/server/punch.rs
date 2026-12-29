@@ -10,7 +10,7 @@ use tokio::task::JoinHandle;
 
 use super::conn::{FollowStream, follow_frames};
 use super::reply::{abort_payload, round_payload};
-use crate::holepuncher::{HolepunchEvent, Holepuncher, SampleProgress};
+use crate::holepuncher::{CallerPath, HolepunchEvent, Holepuncher, SampleProgress};
 use crate::hyperdht::{HolepunchFilter, HolepunchInput, HyperDhtError, HyperDhtHandle};
 use crate::hyperdht_messages::{
     ERROR_NONE, FIREWALL_UNKNOWN, HolepunchMessage, HolepunchPayload, RelayInfo,
@@ -47,6 +47,12 @@ pub(super) struct PunchState {
     pub(super) lan_hosts: Vec<String>,
     /// A relay serves this handshake too (JS `h.relayToken`).
     pub(super) relayed: bool,
+    /// The node sends its maintenance packets only on a beat: it saves its battery.
+    pub(super) on_beat: bool,
+    /// Outlives the puzzle: the path can become direct after the punch task took it.
+    caller: Option<CallerPath>,
+    /// The start of the puzzle.
+    began: Option<tokio::time::Instant>,
 }
 
 /// What the actor does with the answer of one round.
@@ -164,6 +170,9 @@ impl PunchState {
             follow: None,
             lan_hosts: Vec::new(),
             relayed: false,
+            on_beat: false,
+            caller: None,
+            began: None,
         }
     }
 
@@ -258,6 +267,7 @@ impl PunchState {
         };
         self.stop = Some(spawn_puzzle(puncher, PUZZLE_LINGER, self.follow.clone()));
         self.punching = true;
+        self.began = Some(tokio::time::Instant::now());
         true
     }
 

@@ -27,7 +27,7 @@ async fn puncher(node: &RandomPunches, verified: bool) -> (Holepuncher, SocketPo
     };
     let host = verified.then_some("192.0.2.7");
     p.update_remote(true, FIREWALL_RANDOM, &[remote], host);
-    assert!(p.reserve_random_place());
+    assert!(p.reserve_random_place(false));
     (p, pool, rt)
 }
 
@@ -92,11 +92,11 @@ async fn a_replacement_adds_no_owner() {
     let (mut old, _pool, _rt) = puncher(&node, true).await;
     old.destroy();
     old.punch_for([1; 32]);
-    assert!(old.reserve_random_place());
+    assert!(old.reserve_random_place(false));
     let (mut new, _pool_new, _rt_new) = puncher(&node, true).await;
     new.destroy();
     new.punch_for([1; 32]);
-    assert!(new.reserve_random_place());
+    assert!(new.reserve_random_place(false));
     assert_eq!(running(&node), 1);
 }
 
@@ -104,12 +104,12 @@ async fn a_replacement_adds_no_owner() {
 async fn a_second_claim_of_the_same_punch_changes_nothing() {
     let node = RandomPunches::default();
     let (mut p, pool, rt) = puncher(&node, true).await;
-    assert!(p.reserve_random_place());
+    assert!(p.reserve_random_place(false));
     assert_eq!(running(&node), 1);
 
     p.release_random_place();
     p.punch_for([1; 32]);
-    assert!(p.reserve_random_place() && p.reserve_random_place());
+    assert!(p.reserve_random_place(false) && p.reserve_random_place(false));
     assert_eq!(running(&node), 1);
     let cut = tokio::time::timeout(Duration::from_secs(1), p.punch(&pool, &rt)).await;
     assert!(cut.is_err(), "the punch did not stop itself");

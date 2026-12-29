@@ -217,6 +217,8 @@ impl HyperDhtHandle {
 
             // JS `connect.js:321`: the filter sees the peer once, after its first answer.
             if !std::mem::replace(&mut gated, true) {
+                // The samples that came with this answer give our own NAT kind to the filter.
+                puncher.absorb_samples();
                 gate_punch(filter, &mut puncher)?;
             }
 

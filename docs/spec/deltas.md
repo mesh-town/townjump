@@ -4,7 +4,7 @@ Audience: contributors who modify peeroxide and capture test vectors. This cover
 the moment they are sent, between the older JS versions that upstream peeroxide follows and the reference of this port
 (JS holesail 2.4.4). Reference versions: holesail 2.4.4, hyperdht 6.34.0, dht-rpc 6.27.0, udx-native 1.21.3.
 
-Sections D11-D16 are in [deltas-beyond.md](deltas-beyond.md); they go beyond the version changes proper. The
+Sections D11-D17 are in [deltas-beyond.md](deltas-beyond.md); they go beyond the version changes proper. The
 last sections of this file do the same.
 
 Version pairs (old → reference): libudx `25b063b` → `ae8bff7` (udx-native 1.19.2 → 1.21.3), hyperdht 6.30.0 → 6.34.0,

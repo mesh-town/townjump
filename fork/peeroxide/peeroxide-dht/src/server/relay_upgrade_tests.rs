@@ -58,7 +58,9 @@ async fn server_upgrades_on_first_packet_from_new_address() {
             relay_through: Some(RelayThrough::Key(r.pk)),
             ..ServerOpts::default()
         };
-        let path = echo_with_path(serve(node(&cl, true).await, &key(1), opts).await);
+        let served = serve(node(&cl, true).await, &key(1), opts).await;
+        let server = served.handle.clone();
+        let path = echo_with_path(served);
         let client = ConnectOpts {
             local_connection: false,
             punch_delay: Some(Duration::from_secs(2)),
@@ -76,6 +78,15 @@ async fn server_upgrades_on_first_packet_from_new_address() {
         assert!(direct.is_ok(), "server path became direct in 15 s");
         let (sent, got) = echo_256k(&mut conn, 7).await;
         assert_eq!(sent, got, "echo after the upgrade");
+        // then: the server noted the direct path to the client
+        let client_key = key(2).public_key;
+        for _ in 0..50 {
+            if server.random_punches.has_direct_path(&client_key) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(server.random_punches.has_direct_path(&client_key));
         // then: R holds no pairing any more
         for _ in 0..50 {
             if r.stats.stats().pairings_active == 0 {

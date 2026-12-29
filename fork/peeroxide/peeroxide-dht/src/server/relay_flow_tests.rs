@@ -107,7 +107,9 @@ async fn server_joins_clients_relay_as_non_initiator() {
             holepunch: Some(HolepunchFilter::new(|_| false)),
             ..ServerOpts::default()
         };
-        let seen = echo_once(serve(node(&cl, true).await, &key(1), opts).await);
+        let served = serve(node(&cl, true).await, &key(1), opts).await;
+        let server = served.handle.clone();
+        let seen = echo_once(served);
         // when: the client connects (no direct path) and echoes 64 KiB
         echo_64k(dial(&cl, client_opts(Some(r.pk), false), 2).await).await;
         // then: the server's connection runs through R, which made one pairing
@@ -117,6 +119,11 @@ async fn server_joins_clients_relay_as_non_initiator() {
         );
         assert_eq!(seen.await.expect("server saw it"), Some(relay_addr));
         assert_eq!(matched(&r), 1);
+        // then: the server remembers that the relay paired the client
+        assert!(server.random_punches.has_relay_mark(&key(2).public_key));
+        // then: the closed connection is no proof of a direct path
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!server.random_punches.has_direct_path(&key(2).public_key));
     })
     .await;
 }

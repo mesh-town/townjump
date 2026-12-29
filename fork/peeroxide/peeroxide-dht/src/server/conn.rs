@@ -63,6 +63,7 @@ impl Pending {
                 "server: handshake slot expired while the puzzle still probes"
             );
         }
+        self.punch.iter().for_each(PunchState::expired);
         self.destroy();
     }
 
@@ -119,6 +120,7 @@ pub(super) async fn finish(p: Pending, addr: SocketAddr, tx: mpsc::Sender<PeerCo
     let moved = punch.as_ref().and_then(PunchState::moved_socket);
     let socket = adopt_moved_socket(&stream, socket, moved, remote_udx_id, addr).await;
     if let Some(punch) = punch {
+        punch.path_is_direct();
         punch.destroy();
     }
     let Some(session) = session(stream, &noise, limits).await else {

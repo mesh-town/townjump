@@ -53,8 +53,8 @@ pub(super) enum Internal {
         id: u64,
         paired: Result<RelayPaired, HyperDhtError>,
     },
-    /// The relayed connection of slot `id` went direct or closed.
-    RelayDone { id: u64 },
+    /// The relayed connection of slot `id` went `direct` or closed.
+    RelayDone { id: u64, direct: bool },
     /// A PEER_HOLEPUNCH round that waited for the NAT sampler of its puzzle.
     Round(Box<Deferred>),
 }
@@ -231,7 +231,7 @@ async fn on_internal(st: &mut State, notice: Internal, internal: &UnboundedSende
         Internal::Round(request) => answer_round(st, *request).await,
         Internal::Arrived { id, addr } => on_arrived(st, id, addr),
         Internal::RelayPaired { id, paired } => arelay::on_relay_paired(st, id, paired, internal),
-        Internal::RelayDone { id } => arelay::on_relay_done(st, id),
+        Internal::RelayDone { id, direct } => arelay::on_relay_ended(st, id, direct),
     }
 }
 
@@ -265,6 +265,7 @@ async fn on_holepunch(
 ) -> Option<Vec<u8>> {
     let relays = st.relays();
     let filter = st.opts.holepunch.clone();
+    let on_beat = st.dht.dht().beats().is_some();
     let punch = match st.table.get_mut(msg.id) {
         Some(pending) => {
             let relayed = pending.relay.is_some();
@@ -278,6 +279,7 @@ async fn on_holepunch(
             punch
         }
     };
+    punch.on_beat = on_beat;
     let round = punch::round(punch, msg, from, peer_address, &relays, filter.as_ref());
     let now = Instant::now();
     match round {

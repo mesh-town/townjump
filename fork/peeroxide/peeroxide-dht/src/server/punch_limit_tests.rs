@@ -73,7 +73,7 @@ async fn taken_places(node: &RandomPunches, count: usize) -> Vec<Holepuncher> {
             .expect("puncher");
         p.count_random_punches(node);
         p.nat.firewall = FIREWALL_RANDOM;
-        assert!(p.reserve_random_place());
+        assert!(p.reserve_random_place(false));
         taken.push(p);
     }
     taken
@@ -317,6 +317,9 @@ async fn refused_round_opens_no_sockets() {
 
 #[path = "punch_limit_places_tests.rs"]
 mod places;
+
+#[path = "punch_limit_repeat_tests.rs"]
+mod repeat;
 
 #[cfg(unix)]
 #[path = "punch_limit_server_tests.rs"]
