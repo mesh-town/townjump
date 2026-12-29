@@ -35,10 +35,17 @@ pub(crate) struct RelaySession {
     live: Option<Live>,
     /// Turns `true` when the mux task ends by itself (the service session is over); never when we stop it.
     ended: watch::Receiver<bool>,
+    /// Boxed: a larger session makes the enums that hold it too large for the lint.
     #[cfg(test)]
+    seams: Box<Seams>,
+}
+
+/// What the tests watch and receive.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Seams {
     signal: Option<tokio::sync::oneshot::Sender<()>>,
     /// The time to the next keepalive of the control connection, after each change of the pace.
-    #[cfg(test)]
     keep_alive_seen: Option<watch::Receiver<Option<Duration>>>,
 }
 
@@ -79,9 +86,7 @@ impl RelaySession {
             live: Some(live),
             ended,
             #[cfg(test)]
-            signal: None,
-            #[cfg(test)]
-            keep_alive_seen: None,
+            seams: Box::default(),
         }
     }
 
@@ -92,8 +97,10 @@ impl RelaySession {
         let session = Self {
             live: None,
             ended,
-            signal: Some(tx),
-            keep_alive_seen: None,
+            seams: Box::new(Seams {
+                signal: Some(tx),
+                keep_alive_seen: None,
+            }),
         };
         (session, rx)
     }
@@ -127,7 +134,7 @@ impl Live {
 impl Drop for RelaySession {
     fn drop(&mut self) {
         #[cfg(test)]
-        if let Some(tx) = self.signal.take() {
+        if let Some(tx) = self.seams.signal.take() {
             let _ = tx.send(());
         }
         if let Some(live) = self.live.take() {
@@ -220,7 +227,7 @@ async fn pair_chain(
     let mut session = RelaySession::wrap(live(client), ended);
     #[cfg(test)]
     {
-        session.keep_alive_seen = Some(keep_alive_seen);
+        session.seams.keep_alive_seen = Some(keep_alive_seen);
     }
     let remote_id = u32::try_from(reply?.remote_id).map_err(|_| {
         HyperDhtError::StreamEstablishment("relay remote_id out of u32 range".into())

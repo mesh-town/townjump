@@ -144,7 +144,12 @@ async fn the_pair_follows_the_pace_of_its_node() {
     // Not the 5 s of a new stream, so the test sees that the period of the pair is set.
     let own = Duration::from_secs(3);
     let (pa, _pb, _, _) = pair_both_with(&n, own).await;
-    let mut seen = pa.session.keep_alive_seen.clone().expect("a real session");
+    let mut seen = pa
+        .session
+        .seams
+        .keep_alive_seen
+        .clone()
+        .expect("a real session");
     let dht = n.a.handle.dht();
     let next = |seen: &tokio::sync::watch::Receiver<Option<Duration>>| seen.borrow().expect("on");
     assert!(next(&seen) <= own);

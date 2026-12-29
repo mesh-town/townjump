@@ -16,6 +16,12 @@ async fn waited(watch: &mut PaceWatch) -> Duration {
     from.elapsed()
 }
 
+/// The next change; a wait that never ends fails the test.
+async fn changed(watch: &mut PaceWatch) -> Change {
+    let change = timeout(LONG, watch.change()).await;
+    change.expect("no change")
+}
+
 fn at(seconds: u64, act: impl FnOnce() + Send + 'static) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(seconds)).await;
@@ -138,9 +144,9 @@ async fn change_tells_each_switch_of_the_mode() {
     let mut watch = pace.watch();
     assert!(timeout(LONG, watch.change()).await.is_err());
     pace.set_on_beat(true);
-    assert_eq!(watch.change().await, Change::OnBeat);
+    assert_eq!(changed(&mut watch).await, Change::OnBeat);
     pace.set_on_beat(false);
-    assert_eq!(watch.change().await, Change::OwnTimers);
+    assert_eq!(changed(&mut watch).await, Change::OwnTimers);
 }
 
 #[tokio::test(start_paused = true)]
@@ -148,10 +154,10 @@ async fn change_tells_a_beat_once() {
     let (pace, mut watch) = on_beat();
     let other = Arc::clone(&pace);
     at(5, move || other.beat());
-    assert_eq!(watch.change().await, Change::Beat);
+    assert_eq!(changed(&mut watch).await, Change::Beat);
     pace.beat();
     pace.beat();
-    assert_eq!(watch.change().await, Change::Beat);
+    assert_eq!(changed(&mut watch).await, Change::Beat);
     assert!(timeout(LONG, watch.change()).await.is_err());
 }
 
@@ -161,8 +167,8 @@ async fn change_tells_the_mode_before_the_beat() {
     let mut watch = pace.watch();
     pace.set_on_beat(true);
     pace.beat();
-    assert_eq!(watch.change().await, Change::OnBeat);
-    assert_eq!(watch.change().await, Change::Beat);
+    assert_eq!(changed(&mut watch).await, Change::OnBeat);
+    assert_eq!(changed(&mut watch).await, Change::Beat);
 }
 
 #[tokio::test(start_paused = true)]
@@ -170,5 +176,5 @@ async fn a_dropped_wait_for_a_change_loses_nothing() {
     let (pace, mut watch) = on_beat();
     assert!(timeout(PERIOD, watch.change()).await.is_err());
     pace.beat();
-    assert_eq!(watch.change().await, Change::Beat);
+    assert_eq!(changed(&mut watch).await, Change::Beat);
 }
