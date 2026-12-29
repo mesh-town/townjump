@@ -63,7 +63,9 @@ pub(crate) use connect_lan::{LAN_PROBE_DEADLINE, LanProbe, LanRewrite};
 pub(crate) use lan_probe::LanProbes;
 #[cfg(test)]
 pub(crate) use relay::RelaySession;
-pub(crate) use relay::{AbortOnDrop, DirectSource, Learn, RelayPaired, Upgrade, pair_via_relay};
+pub(crate) use relay::{
+    AbortOnDrop, DirectSource, Learn, Moved, RelayPaired, Upgrade, pair_via_relay,
+};
 #[cfg(test)]
 pub(crate) use reuse::LINGER;
 pub(crate) use reuse::Reuse;

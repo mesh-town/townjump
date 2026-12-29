@@ -23,7 +23,7 @@ pub(crate) use pair::RelaySession;
 pub(crate) use pair::{RelayPaired, pair_via_relay};
 pub(crate) use select::gate_punch;
 pub use select::{HolepunchFilter, HolepunchInput, RelayThrough};
-pub(crate) use upgrade::{DirectSource, Upgrade};
+pub(crate) use upgrade::{DirectSource, Moved, Upgrade};
 
 /// Which path a relayed connection currently uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

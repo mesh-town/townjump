@@ -238,7 +238,7 @@ async fn on_internal(st: &mut State, notice: Internal, internal: &UnboundedSende
 /// The client reached us: the connection leaves the slot and is finished in its own task.
 fn on_arrived(st: &mut State, id: u64, addr: SocketAddr) {
     let Some(mut pending) = st.table.take(id) else {
-        return;
+        return arelay::on_moved(st, id, addr);
     };
     pending.relay = None;
     st.table.clear_later(id, Instant::now());

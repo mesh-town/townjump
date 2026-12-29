@@ -26,14 +26,42 @@ pub(crate) enum DirectSource {
         addr: SocketAddr,
         remote_id: u32,
     },
-    /// Server: the peer's first packet from a new address names it.
-    PathHook { socket: UdxSocket, remote_id: u32 },
+    /// Server: the peer's first packet from a new address names it. The packet comes to `socket`,
+    /// or to another socket of the punch: then `moved` names that socket.
+    PathHook {
+        socket: UdxSocket,
+        remote_id: u32,
+        moved: oneshot::Receiver<Moved>,
+    },
+}
+
+/// The socket of a random punch that got the peer's first packet, and the peer's address.
+pub(crate) struct Moved {
+    pub(crate) socket: UdxSocket,
+    pub(crate) addr: SocketAddr,
 }
 
 /// The direct target, known now or after the peer's first foreign packet.
 enum Target {
     Ready(SocketAddr),
-    Wait(oneshot::Receiver<SocketAddr>),
+    Wait {
+        hook: oneshot::Receiver<SocketAddr>,
+        moved: oneshot::Receiver<Moved>,
+    },
+}
+
+impl Target {
+    /// The peer's address and the socket that reaches it: `socket`, or the one the peer came to.
+    async fn reached(self, socket: UdxSocket) -> Option<(SocketAddr, UdxSocket)> {
+        match self {
+            Target::Ready(addr) => Some((addr, socket)),
+            Target::Wait { hook, moved } => tokio::select! {
+                Ok(addr) = hook => Some((addr, socket)),
+                Ok(to) = moved => Some((to.addr, to.socket)),
+                else => None,
+            },
+        }
+    }
 }
 
 type PunchTask = AbortOnDrop<Result<(ConnectResult, UdxSocket), HyperDhtError>>;
@@ -126,8 +154,12 @@ fn target_of(control: &StreamControl, direct: DirectSource) -> (UdxSocket, u32, 
             addr,
             remote_id,
         } => (socket, remote_id, Target::Ready(addr)),
-        DirectSource::PathHook { socket, remote_id } => {
-            let (tx, rx) = oneshot::channel();
+        DirectSource::PathHook {
+            socket,
+            remote_id,
+            moved,
+        } => {
+            let (tx, hook) = oneshot::channel();
             let once = Mutex::new(Some(tx));
             let relay = control.remote().map(|(addr, _)| addr);
             // Always true: the leftovers the relay still delivers must reach the stream.
@@ -142,7 +174,7 @@ fn target_of(control: &StreamControl, direct: DirectSource) -> (UdxSocket, u32, 
                 }
                 true
             });
-            (socket, remote_id, Target::Wait(rx))
+            (socket, remote_id, Target::Wait { hook, moved })
         }
     }
 }
@@ -237,9 +269,9 @@ async fn supervise(relayed: Supervised, direct: Direct) {
     let switched = tokio::select! {
         _ = &mut closed => return session.close().await,
         _ = relay_gone(&control, relay, session.ended()) => return session.close().await,
-        done = switch(&control, &socket, remote_id, target) => done,
+        done = switch(&control, socket.clone(), remote_id, target) => done,
     };
-    let Some(addr) = switched else {
+    let Some((addr, socket)) = switched else {
         tokio::select! {
             _ = &mut closed => {}
             _ = relay_gone(&control, relay, session.ended()) => {}
@@ -262,24 +294,18 @@ async fn supervise(relayed: Supervised, direct: Direct) {
 }
 
 /// Move the stream, tell the peer, wait for its first direct packet, confirm back. The result is
-/// the address the stream moved to; `None`: stay on the relay.
+/// the address the stream moved to and its socket; `None`: stay on the relay.
 async fn switch(
     control: &StreamControl,
-    socket: &UdxSocket,
+    socket: UdxSocket,
     id: u32,
     target: Target,
-) -> Option<SocketAddr> {
-    let addr = match target {
-        Target::Ready(addr) => addr,
-        Target::Wait(rx) => match rx.await {
-            Ok(addr) => addr,
-            Err(_) => return None,
-        },
-    };
+) -> Option<(SocketAddr, UdxSocket)> {
+    let (addr, socket) = target.reached(socket).await?;
     tracing::debug!(target: "peeroxide_dht::hyperdht::relay", %addr, id, "upgrade: moving the stream to the direct path");
     // Armed before the change: the peer's direct message can beat our own confirmation.
     let direct = control.await_direct();
-    let changed = match control.change_remote(socket, id, addr) {
+    let changed = match control.change_remote(&socket, id, addr) {
         Ok(changed) => changed,
         Err(e) => {
             tracing::debug!(target: "peeroxide_dht::hyperdht::relay", "change_remote failed: {e}");
@@ -302,7 +328,7 @@ async fn switch(
         let _ = control.try_send_message(&[]);
     }
     tracing::debug!(target: "peeroxide_dht::hyperdht::relay", ok, "upgrade: direct path wait finished");
-    ok.then_some(addr)
+    ok.then_some((addr, socket))
 }
 
 #[cfg(test)]

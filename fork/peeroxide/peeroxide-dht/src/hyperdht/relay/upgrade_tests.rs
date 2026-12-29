@@ -283,6 +283,7 @@ async fn relay_end_aborts_a_relayed_stream() {
     let direct = DirectSource::PathHook {
         socket,
         remote_id: 100,
+        moved: oneshot::channel().1,
     };
     let link = Upgrade::spawn(stream.control(), session, direct, None);
     let still = tokio::time::timeout(Duration::from_millis(300), stream.control().closed()).await;
@@ -364,6 +365,7 @@ async fn relay_end_after_a_failed_switch_aborts_the_stream() {
     let direct = DirectSource::PathHook {
         socket,
         remote_id: 100,
+        moved: oneshot::channel().1,
     };
     let _link = Upgrade::spawn(stream.control(), session, direct, None);
     stream.control().set_path_hook(|_| true);
@@ -400,3 +402,6 @@ fn relay_replying_from_another_local_address_is_not_a_direct_path() {
 
 #[path = "upgrade_hold_tests.rs"]
 mod hold;
+
+#[path = "upgrade_moved_tests.rs"]
+mod moved;

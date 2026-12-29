@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use libudx::UdxRuntime;
 use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio::sync::oneshot;
 
 use super::actor::{Internal, State};
 use super::conn::{self, Pending};
@@ -14,7 +15,7 @@ use super::opts::ServerOpts;
 use super::plan::Plan;
 use super::punch::PunchState;
 use crate::hyperdht::{
-    AbortOnDrop, DirectSource, Learn, PeerConnection, RelayAddress, RelayPaired, RelayPath,
+    AbortOnDrop, DirectSource, Learn, Moved, PeerConnection, RelayAddress, RelayPaired, RelayPath,
     RelayThrough, Upgrade, pair_via_relay,
 };
 use crate::hyperdht_messages::RelayThroughInfo;
@@ -147,18 +148,21 @@ fn relay_addresses(list: &[RelayAddress], key: &[u8; 32]) -> Vec<Ipv4Peer> {
 pub(super) struct Relayed {
     pub(super) punch: PunchState,
     pub(super) deadline: Instant,
+    /// Where to report that the client came to another socket of the puzzle; once.
+    pub(super) moved: Option<oneshot::Sender<Moved>>,
 }
 
 /// Serves the paired connection over the relay; a failure of any step drops everything.
 pub(super) async fn finish_relayed(
     p: Pending,
     paired: RelayPaired,
+    moved: oneshot::Receiver<Moved>,
     id: u64,
     internal: UnboundedSender<Internal>,
     tx: mpsc::Sender<PeerConnection>,
     dht: DhtHandle,
 ) {
-    let served = serve_relayed(p, paired, id, &internal, tx, dht);
+    let served = serve_relayed(p, paired, moved, id, &internal, tx, dht);
     if served.await.is_none() {
         let _ = internal.send(Internal::RelayDone { id, direct: false });
     }
@@ -191,6 +195,7 @@ pub(super) fn learn_of(p: &Pending, dht: DhtHandle) -> Option<Learn> {
 async fn serve_relayed(
     p: Pending,
     paired: RelayPaired,
+    moved: oneshot::Receiver<Moved>,
     id: u64,
     internal: &UnboundedSender<Internal>,
     tx: mpsc::Sender<PeerConnection>,
@@ -218,6 +223,7 @@ async fn serve_relayed(
     let direct = DirectSource::PathHook {
         socket: p.socket.clone(),
         remote_id: p.remote_udx_id,
+        moved,
     };
     let learn = learn_of(&p, dht);
     let link = Upgrade::spawn(control, session, direct, learn);

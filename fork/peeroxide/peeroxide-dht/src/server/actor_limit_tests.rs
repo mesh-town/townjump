@@ -3,6 +3,8 @@
 use super::*;
 use std::net::SocketAddr;
 
+use tokio::sync::oneshot;
+
 use crate::holepuncher::Holepuncher;
 use crate::hyperdht::{HyperDhtError, RelayPaired, RelaySession};
 use crate::hyperdht_messages::{
@@ -53,7 +55,15 @@ async fn a_refused_round_of_a_relayed_connection_keeps_its_record() {
         let pool = SocketPool::new("127.0.0.1".into());
         let (punch, _others) = refused_puzzle(&st, &pool).await;
         let deadline = Instant::now() + Duration::from_secs(60);
-        st.relayed.insert(4, Relayed { punch, deadline });
+        let moved = None;
+        st.relayed.insert(
+            4,
+            Relayed {
+                punch,
+                deadline,
+                moved,
+            },
+        );
 
         let caller = Ipv4Peer {
             host: "203.0.113.5".into(),
@@ -116,7 +126,15 @@ async fn client_punch(st: &State, pool: &SocketPool, remote_fw: u64) -> PunchSta
 async fn relayed_record(st: &mut State, pool: &SocketPool, remote_fw: u64) {
     let punch = client_punch(st, pool, remote_fw).await;
     let deadline = Instant::now() + Duration::from_secs(60);
-    st.relayed.insert(4, Relayed { punch, deadline });
+    let moved = None;
+    st.relayed.insert(
+        4,
+        Relayed {
+            punch,
+            deadline,
+            moved,
+        },
+    );
 }
 
 /// A handshake with no puzzle that waits for the client.
@@ -329,6 +347,7 @@ async fn a_pair_after_the_client_arrived_reports_a_direct_path() {
         tokio::spawn(relay::finish_relayed(
             p,
             paired,
+            oneshot::channel().1,
             4,
             internal,
             tx,
@@ -364,6 +383,7 @@ async fn a_pair_that_cannot_connect_reports_no_direct_path() {
         relay::finish_relayed(
             pending(&st).await,
             paired,
+            oneshot::channel().1,
             4,
             internal,
             tx,
@@ -403,6 +423,7 @@ async fn closed_by_the_client(st: &State) -> Internal {
     tokio::spawn(relay::finish_relayed(
         p,
         paired,
+        oneshot::channel().1,
         4,
         internal,
         tx,

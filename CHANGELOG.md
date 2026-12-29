@@ -14,6 +14,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   proven direct path lets parallel dials run side by side. A node on the beat starts no punch with a random NAT when a
   relay can reach the client. A client that dials now tells its `holepunch` filter the NAT kind of its own node, not
   "unknown".
+- Fix: a connection through a relay now moves to the direct path when the server is behind a random NAT. The client comes
+  to one of the many sockets of the punch, and the server watched only the first one. The server stayed on the relay,
+  the client did not, and the connection broke after about 16 s.
 - Fix: a relay pair that comes after the punching round no longer shortens the punch of the server. The server probed for
   10 s after the pair, and the client for 30 s. Now the server probes for the full 35 s.
 - Fix: a client that reached the server directly while the relay still paired them keeps its connection. Before, the

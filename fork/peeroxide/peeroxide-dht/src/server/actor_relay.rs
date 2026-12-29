@@ -2,15 +2,17 @@
 //! The actor's side of relayed connections: the pair arrived, the connection is served
 //! over the relay, the puzzle outlives the pending slot (`State.relayed`).
 
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
 use super::actor::{Internal, State};
 use super::conn::Pending;
 use super::relay::{self, Relayed};
 use super::table::{INITIAL_TIMEOUT, PUNCHING_TIMEOUT};
-use crate::hyperdht::{HyperDhtError, RelayPaired};
+use crate::hyperdht::{HyperDhtError, Moved, RelayPaired};
 
 /// The outcome of a relay pairing for the slot `id`.
 pub(super) fn on_relay_paired(
@@ -39,14 +41,37 @@ fn on_paired(st: &mut State, id: u64, paired: RelayPaired, internal: &UnboundedS
     let now = Instant::now();
     st.table.clear_later(id, now);
     pending.relay = None;
+    let (moved_tx, moved) = oneshot::channel();
     if let Some(punch) = pending.punch.take() {
         punch.relay_ended(true);
         let deadline = paired_deadline(now, punch.probe_age());
-        st.relayed.insert(id, Relayed { punch, deadline });
+        let record = Relayed {
+            punch,
+            deadline,
+            moved: Some(moved_tx),
+        };
+        st.relayed.insert(id, record);
     }
     let (tx, done) = (st.incoming.clone(), internal.clone());
     let dht = st.dht.dht().clone();
-    crate::spawn_unit::spawn_unit(relay::finish_relayed(pending, paired, id, done, tx, dht));
+    crate::spawn_unit::spawn_unit(relay::finish_relayed(
+        pending, paired, moved, id, done, tx, dht,
+    ));
+}
+
+/// The client of a relayed connection came to a socket of its puzzle: the switch to the direct
+/// path takes that socket. A node with a random NAT punches from many of them.
+pub(super) fn on_moved(st: &mut State, id: u64, addr: SocketAddr) {
+    let Some(relayed) = st.relayed.get_mut(&id) else {
+        return;
+    };
+    let Some(socket) = relayed.punch.moved_socket() else {
+        return;
+    };
+    if let Some(switch) = relayed.moved.take() {
+        tracing::debug!(%addr, "server: the client came to another socket of the punch");
+        let _ = switch.send(Moved { socket, addr });
+    }
 }
 
 /// The relayed connection of slot `id` went direct (`direct`) or closed.
