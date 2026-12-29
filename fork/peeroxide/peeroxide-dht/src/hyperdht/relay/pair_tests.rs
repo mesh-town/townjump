@@ -17,6 +17,17 @@ async fn pair(
     initiator: bool,
     id: u32,
 ) -> Result<RelayPaired, HyperDhtError> {
+    pair_with(n, p, token, initiator, id, KEEP_ALIVE).await
+}
+
+async fn pair_with(
+    n: &TestNet,
+    p: &TestPeer,
+    token: [u8; 32],
+    initiator: bool,
+    id: u32,
+    keep_alive: Duration,
+) -> Result<RelayPaired, HyperDhtError> {
     pair_via_relay(
         &p.handle,
         &p.key_pair,
@@ -26,17 +37,21 @@ async fn pair(
         token,
         initiator,
         id,
-        KEEP_ALIVE,
+        keep_alive,
     )
     .await
 }
 
 async fn pair_both(n: &TestNet) -> (RelayPaired, RelayPaired, u32, u32) {
+    pair_both_with(n, KEEP_ALIVE).await
+}
+
+async fn pair_both_with(n: &TestNet, keep_alive: Duration) -> (RelayPaired, RelayPaired, u32, u32) {
     let token = rand::random::<[u8; 32]>();
     let (ida, idb) = (0x1001, 0x2002);
     let (a, b) = tokio::join!(
-        pair(n, &n.a, token, true, ida),
-        pair(n, &n.b, token, false, idb)
+        pair_with(n, &n.a, token, true, ida, keep_alive),
+        pair_with(n, &n.b, token, false, idb, keep_alive)
     );
     (a.expect("a pairs"), b.expect("b pairs"), ida, idb)
 }
@@ -126,17 +141,19 @@ async fn session_close_unpairs() {
 #[tokio::test]
 async fn the_pair_follows_the_pace_of_its_node() {
     let n = net().await;
-    let (pa, _pb, _, _) = pair_both(&n).await;
+    // Not the 5 s of a new stream, so the test sees that the period of the pair is set.
+    let own = Duration::from_secs(3);
+    let (pa, _pb, _, _) = pair_both_with(&n, own).await;
     let mut seen = pa.session.keep_alive_seen.clone().expect("a real session");
     let dht = n.a.handle.dht();
     let next = |seen: &tokio::sync::watch::Receiver<Option<Duration>>| seen.borrow().expect("on");
-    assert!(next(&seen) <= KEEP_ALIVE);
+    assert!(next(&seen) <= own);
     // A keepalive is not moved by a beat soon after a write, and the pairing has just written.
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     dht.set_on_beat(true);
     changed(&mut seen).await;
-    assert!(next(&seen) > KEEP_ALIVE * 4, "not on the beat");
+    assert!(next(&seen) > own * 4, "not on the beat");
 
     dht.beat();
     changed(&mut seen).await;
@@ -144,7 +161,7 @@ async fn the_pair_follows_the_pace_of_its_node() {
 
     dht.set_on_beat(false);
     changed(&mut seen).await;
-    assert!(next(&seen) <= KEEP_ALIVE, "not on its own timer");
+    assert!(next(&seen) <= own, "not on its own timer");
 }
 
 async fn changed(seen: &mut tokio::sync::watch::Receiver<Option<Duration>>) {

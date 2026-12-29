@@ -99,15 +99,18 @@ impl PaceWatch {
     }
 
     fn take_change(&mut self) -> Option<Change> {
-        let on = self.on_beat();
-        if on != self.mode {
-            self.mode = on;
-            return Some(match on {
+        // One look at the state: a switch that comes during the call stays unseen until the next one.
+        let now = *self.beats.borrow_and_update();
+        if now.on != self.mode {
+            self.mode = now.on;
+            return Some(match now.on {
                 true => Change::OnBeat,
                 false => Change::OwnTimers,
             });
         }
-        self.take_beat().then_some(Change::Beat)
+        let new = now.count != self.seen;
+        self.seen = now.count;
+        (now.on && new).then_some(Change::Beat)
     }
 
     /// Whether there was a beat since the last call; several missed beats count as one.
