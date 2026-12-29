@@ -1,12 +1,15 @@
 name: release
 
+# Builds and publishes a release. Runs only on demand, on the pushed tag of the version:
+#   gh workflow run release.yml -R mesh-town/townjump --ref vX.Y.Z -f publish=true
+# GitHub often has no free macOS runner and cancels the job after 15 minutes. A cancelled job fails the whole run.
+# A manual run does not change the check mark of the commit. A run that starts on a tag push does.
+
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish for real (only honored on a v* tag); the default is a dry run that builds everything and pushes nothing
+        description: Publish for real (only on a v* tag, from a branch the run fails); the default is a dry run that builds everything and pushes nothing
         type: boolean
         default: false
       npm_only:
@@ -30,8 +33,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compare tag and workspace version
         id: v
+        env:
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
+          if [ "${PUBLISH}" = "true" ] && [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "publish needs a tag: start the run with --ref vX.Y.Z" >&2
+            exit 1
+          fi
           version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -n 1)
           if [ -z "$version" ]; then
             echo "cannot read version from Cargo.toml" >&2
@@ -215,7 +224,7 @@ jobs:
   publish:
     name: publish release
     needs: [check-tag, build, windows-installer]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -246,7 +255,7 @@ jobs:
   tap:
     name: Homebrew tap
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/tap-bump.yml
@@ -263,7 +272,7 @@ jobs:
     if: >-
       !cancelled() && needs.check-tag.result == 'success' &&
       (inputs.npm_only ||
-      (needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)))
+      (needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && inputs.publish))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -306,7 +315,7 @@ jobs:
   winget:
     name: winget
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/winget.yml
@@ -319,7 +328,7 @@ jobs:
   deb:
     name: Debian apt repository
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/deb.yml
@@ -334,7 +343,7 @@ jobs:
   openwrt-feed:
     name: OpenWrt feed
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/openwrt-feed.yml
@@ -351,7 +360,7 @@ jobs:
   keenetic-feed:
     name: Keenetic feed
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/keenetic-feed.yml
@@ -368,7 +377,7 @@ jobs:
   dist:
     name: direct downloads
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/dist.yml
@@ -381,7 +390,7 @@ jobs:
   container-image:
     name: container image
     needs: [check-tag, publish]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.publish
     permissions:
       contents: read
       packages: write

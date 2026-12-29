@@ -103,7 +103,7 @@ class ReleaseCallers(unittest.TestCase):
         self.assertNotIn("Package jobs: add new ones here", text)
 
 
-GATE = "startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)"
+GATE = "startsWith(github.ref, 'refs/tags/v') && inputs.publish"
 PUBLISHING = ["publish", "tap", "winget", "deb", "openwrt-feed", "keenetic-feed", "dist", "container-image"]
 
 
@@ -202,13 +202,13 @@ class ReleaseWiring(unittest.TestCase):
         (shim / "sed").chmod(0o755)
         return f"{shim}:{path}"
 
-    def run_check_tag(self, ref_type, ref_name):
+    def run_check_tag(self, ref_type, ref_name, publish="false"):
         root = DIR.parent.parent
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "output"
             out.touch()
             env = {"PATH": self.gnu_sed_path(tmp), "GITHUB_REF_TYPE": ref_type,
-                   "GITHUB_REF_NAME": ref_name, "GITHUB_OUTPUT": str(out)}
+                   "GITHUB_REF_NAME": ref_name, "GITHUB_OUTPUT": str(out), "PUBLISH": publish}
             r = subprocess.run(["bash", "-c", self.check_tag_script()], cwd=root, env=env, capture_output=True, text=True)
             return r.returncode, r.stderr, out.read_text()
 
@@ -218,8 +218,11 @@ class ReleaseWiring(unittest.TestCase):
         rc, err, _ = self.run_check_tag("tag", "v0.0.0")
         self.assertEqual(rc, 1)
         self.assertIn("does not match", err)
-        for kind, name in (("tag", f"v{version}"), ("branch", "main")):
-            rc, err, out = self.run_check_tag(kind, name)
+        rc, err, _ = self.run_check_tag("branch", "main", "true")
+        self.assertEqual(rc, 1)
+        self.assertIn("publish needs a tag", err)
+        for kind, name, publish in (("tag", f"v{version}", "true"), ("tag", f"v{version}", "false"), ("branch", "main", "false")):
+            rc, err, out = self.run_check_tag(kind, name, publish)
             self.assertEqual(rc, 0, err)
             self.assertEqual(out, f"version={version}\n")
 

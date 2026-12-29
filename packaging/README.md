@@ -3,20 +3,21 @@
 Packaging of townjump: prebuilt binaries on GitHub Releases, a Homebrew formula (own tap), a Windows installer with a
 winget manifest, and package feeds for Debian, OpenWrt and Keenetic.
 
-A release tag (`v<version>`, equal to `version` in the root `Cargo.toml`) starts everything. Nothing here builds from
-source:
+A release needs a tag (`v<version>`, equal to `version` in the root `Cargo.toml`) and a manual start of the `release`
+workflow on that tag. Nothing here builds from source:
 
 - The Homebrew formula and the Windows installer install the release binaries.
 - The Debian, OpenWrt and Keenetic feeds repack the static musl binaries of the release.
 
 ## Release
 
-Flow: tag, then the jobs of `.github/workflows/release.yml`, then the assets
+Flow: tag, then a manual start of `.github/workflows/release.yml`, then the assets
 of the GitHub release, then, in this order of declaration, `tap`, `winget`,
 `deb`, `openwrt-feed`, `keenetic-feed`, `dist` and `container-image`.
 
 1. Set the same `version` in `Cargo.toml` and `CHANGELOG.md`, commit.
-2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`. The push does not start the release. Start it on the tag:
+   `gh workflow run release.yml --ref v0.1.0 -f publish=true`.
 3. `check-tag` compares the tag with the crate version. `build` makes one
    archive per target (`.tar.gz`; `.zip` for Windows). `windows-installer`
    builds `townjump-setup-<version>.exe` from the Windows zip.
@@ -36,8 +37,8 @@ Dry run: start `release` by hand (`workflow_dispatch`, input `publish` is `false
 from `Cargo.toml`, builds every target (including MIPS, armv7 and the MSVC build) and the Windows installer.
 
 It does not create a release and runs none of the publishing jobs (`publish`, `tap`, `winget`, `deb`,
-`openwrt-feed`, `keenetic-feed`, `dist`, `container-image`). They run only for a `v*` tag, and for a manual run only
-with `publish` enabled. The Android binary is not executed there (foreign architecture); only its ELF header is
+`openwrt-feed`, `keenetic-feed`, `dist`, `container-image`). They run only on a `v*` tag with `publish` enabled. With
+`publish` enabled on a branch, the run fails at `check-tag`. The Android binary is not executed there (foreign architecture); only its ELF header is
 checked.
 
 npm only: when the release was published without this workflow (its assets uploaded by hand, for example while no
@@ -60,9 +61,10 @@ with a `::notice::`, it does not fail the release):
 | `TAP_TOKEN` | secret | Token with write access to the Homebrew tap. Empty: the tap is not updated. |
 | `WINGET_TOKEN` | secret | Token for `komac` (a fork of `winget-pkgs` and pull requests). Empty: nothing is submitted. |
 
-`check-dist.yml` runs the script tests, the manifest schema check and the
-Homebrew checks on every change under `packaging/`, `scripts/dist/` and the
-release workflows. New package jobs go after the marker comment at the end of
+`check-dist.yml` runs the script tests and the manifest schema check on every
+change under `packaging/`, `scripts/dist/` and the release workflows. The
+Homebrew checks need a macOS runner and run only by hand: after a change of the
+formula or its scripts, start `gh workflow run check-dist-macos.yml`. New package jobs go after the marker comment at the end of
 `release.yml`; the release asset list is one function in `publish.sh`.
 
 ## Where the feeds live

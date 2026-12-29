@@ -215,6 +215,21 @@ class DistWorkflowTests(unittest.TestCase):
             self.assertIn("required: true", input_block(self.text, trig, "version"))
 
 
+class MacosRunnerTests(unittest.TestCase):
+    """GitHub cancels a job without a macOS runner, and a run that starts by itself then marks the commit red."""
+
+    def test_macos_runs_only_on_demand(self):
+        found = []
+        for path in sorted(DIR.glob("*.yml")):
+            text = path.read_text()
+            if not re.search(r"(?m)^[^#\n]*\bmacos-(?:\d+|latest)", text):
+                continue
+            found.append(path.name)
+            triggers = re.findall(r"(?m)^  (\w+):", re.search(r"(?ms)^on:\n(.*?)^\S", text).group(1))
+            self.assertEqual(triggers, ["workflow_dispatch"], path.name)
+        self.assertEqual(found, ["check-dist-macos.yml", "ci-macos.yml", "release.yml"])
+
+
 class AptAddressTests(unittest.TestCase):
     """The apt address is written in two places; both must carry the same subpath."""
 

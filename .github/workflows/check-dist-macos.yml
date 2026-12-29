@@ -1,0 +1,24 @@
+name: check-dist-macos
+
+# Checks the Homebrew formula on macOS. Runs only on demand: start it after a change of the formula or of its scripts.
+# GitHub often has no free macOS runner and cancels the job after 15 minutes. A cancelled job fails the whole run.
+# A manual run does not change the check mark of the commit.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  brew:
+    name: Homebrew formula
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fixture release
+        run: scripts/dist/fake-release.sh 1.2.3 "$RUNNER_TEMP/rel"
+      - name: Style and audit
+        run: scripts/dist/brew-check.sh
+      - name: Install from the fixture
+        run: scripts/dist/brew-check.sh --install "$RUNNER_TEMP/rel" 1.2.3
