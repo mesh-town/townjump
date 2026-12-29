@@ -1,4 +1,4 @@
-# Wire deltas, part 2: hyperdht, encodings, relay (D11-D18)
+# Wire deltas, part 2: hyperdht, encodings, relay (D11-D19)
 
 Continues [deltas.md](deltas.md): the audience, reference versions, terms and summary table are there. These sections go
 beyond the version changes proper.
@@ -242,6 +242,17 @@ The reference runs one random punch at a time and waits after each one (`server.
 
 The reference keeps the socket and adds the route as soon as the stream moves to the direct path (`connect.js`,
 `onsocket`). This node holds the socket then, but adds the route only after the peer answers a ping on it. A peer that
-does not read its socket after the switch stays silent, and a route to it would delay each new connection by 4 s. It
+does not read its socket after the switch stays silent, and a route to it would delay each new connection (D19). It
 asks again 3 s after the first answer and drops the route when the peer went silent. A
 client also takes a route reply that names a relay: the server dials it on the route socket.
+
+## D19. hyperdht: a silent route does not hold up the connect
+
+The reference waits for the end of the retry over a route before it starts FIND_PEER (`connect.js:171-190`). A route
+that leads nowhere, for example after a NAT dropped its entry, costs about 4 s: one request and three repeats. This node
+starts the usual connect when the route gives no answer in 1 s, and the first success wins. A route that fails sooner
+starts the usual connect at once; a route that answers in time starts nothing else. The wire format does not change.
+
+- A route that lost runs to its end. If it fails, the failure counts for the route. If the peer answers late, the node
+  closes that connection, so the peer sees one more connection that ends at once.
+- A failure does not count when the route got a new address after the retry began.
