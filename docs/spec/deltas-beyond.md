@@ -1,4 +1,4 @@
-# Wire deltas, part 2: hyperdht, encodings, relay (D11-D17)
+# Wire deltas, part 2: hyperdht, encodings, relay (D11-D18)
 
 Continues [deltas.md](deltas.md): the audience, reference versions, terms and summary table are there. These sections go
 beyond the version changes proper.
@@ -237,3 +237,10 @@ The reference runs one random punch at a time and waits after each one (`server.
 - A direct path to the client is a proof for 10 min. A punch that runs out of time removes an older proof.
 - A node that saves its battery (`set_on_beat`) starts no punch with a random NAT when a relay can reach the client:
   the client gets `TRY_LATER`.
+
+## D18. hyperdht: a route after the switch from the relay needs an answer of the peer
+
+The reference keeps the socket and adds the route as soon as the stream moves to the direct path (`connect.js`,
+`onsocket`). This node holds the socket then, but adds the route only after the peer answers a ping on it. A peer that
+does not read its socket after the switch stays silent, and a route to it would delay each new connection by 4 s. A
+client also takes a route reply that names a relay: the server dials it on the route socket.

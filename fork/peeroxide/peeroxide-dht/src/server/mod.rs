@@ -49,6 +49,8 @@ mod relay_pair_fail_tests;
 #[cfg(test)]
 mod relay_retry_tests;
 #[cfg(test)]
+mod relay_route_tests;
+#[cfg(test)]
 mod relay_upgrade_tests;
 mod reply;
 mod reply_build;

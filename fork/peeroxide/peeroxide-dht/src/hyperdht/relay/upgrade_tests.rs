@@ -144,11 +144,13 @@ async fn both_peers_upgrade_without_loss() {
         a.control.clone(),
         a.session.take().unwrap(),
         punched(&a, &b),
+        None,
     );
     let lb = Upgrade::spawn(
         b.control.clone(),
         b.session.take().unwrap(),
         punched(&b, &a),
+        None,
     );
     let second = bytes(2);
     let (got, da, db) = tokio::join!(
@@ -214,7 +216,7 @@ async fn stream_close_closes_session() {
         addr: "127.0.0.1:9".parse().unwrap(),
         remote_id: 100,
     };
-    let link = Upgrade::spawn(stream.control(), session, direct);
+    let link = Upgrade::spawn(stream.control(), session, direct, None);
     let early = tokio::time::timeout(Duration::from_millis(300), &mut closed).await;
     assert!(early.is_err(), "session closed while the stream is open");
     stream.destroy().await.expect("destroy");
@@ -234,7 +236,7 @@ async fn change_remote_error_keeps_relay() {
         addr: "127.0.0.1:0".parse().unwrap(),
         remote_id: 100,
     };
-    let link = Upgrade::spawn(stream.control(), session, direct);
+    let link = Upgrade::spawn(stream.control(), session, direct, None);
     let early = tokio::time::timeout(Duration::from_millis(500), &mut closed).await;
     assert!(early.is_err(), "a failed change must keep the relay");
     assert_eq!(*link.path().borrow(), RelayPath::Relayed);
@@ -250,7 +252,8 @@ async fn dropped_link_keeps_session_until_stream_closed() {
     let n = net().await;
     let (mut a, mut b) = sides(&n).await;
     let pending = AbortOnDrop(tokio::spawn(std::future::pending()));
-    let link = Upgrade::spawn_after_punch(a.control.clone(), a.session.take().unwrap(), pending);
+    let link =
+        Upgrade::spawn_after_punch(a.control.clone(), a.session.take().unwrap(), pending, None);
     drop(link);
     let data = bytes(3);
     assert_eq!(
@@ -281,7 +284,7 @@ async fn relay_end_aborts_a_relayed_stream() {
         socket,
         remote_id: 100,
     };
-    let link = Upgrade::spawn(stream.control(), session, direct);
+    let link = Upgrade::spawn(stream.control(), session, direct, None);
     let still = tokio::time::timeout(Duration::from_millis(300), stream.control().closed()).await;
     assert!(still.is_err(), "the stream closed before the relay ended");
     end.send_replace(true);
@@ -302,8 +305,8 @@ async fn relay_end_after_direct_keeps_the_stream() {
         addr: other.second_addr,
         remote_id: other.own_id,
     };
-    let la = Upgrade::spawn(a.control.clone(), sa, punched(&a, &b));
-    let lb = Upgrade::spawn(b.control.clone(), sb, punched(&b, &a));
+    let la = Upgrade::spawn(a.control.clone(), sa, punched(&a, &b), None);
+    let lb = Upgrade::spawn(b.control.clone(), sb, punched(&b, &a), None);
     let (da, db) = tokio::join!(
         tokio::time::timeout(Duration::from_secs(10), becomes_direct(la.path())),
         tokio::time::timeout(Duration::from_secs(10), becomes_direct(lb.path())),
@@ -339,7 +342,7 @@ async fn relay_end_during_switch_keeps_the_moved_stream() {
         addr: b.second_addr,
         remote_id: b.own_id,
     };
-    let _link = Upgrade::spawn(a.control.clone(), session, direct);
+    let _link = Upgrade::spawn(a.control.clone(), session, direct, None);
     let to = Duration::from_secs(2);
     assert!(
         wait_for(to, || a.control.remote().map(|(x, _)| x)
@@ -362,7 +365,7 @@ async fn relay_end_after_a_failed_switch_aborts_the_stream() {
         socket,
         remote_id: 100,
     };
-    let _link = Upgrade::spawn(stream.control(), session, direct);
+    let _link = Upgrade::spawn(stream.control(), session, direct, None);
     stream.control().set_path_hook(|_| true);
     tokio::time::sleep(Duration::from_millis(100)).await;
     end.send_replace(true);
@@ -376,7 +379,7 @@ async fn relay_end_during_punch_aborts_the_stream() {
     let (_rt, stream, _socket) = lone().await;
     let (session, _closed, end) = RelaySession::probe_ending();
     let punch = AbortOnDrop(tokio::spawn(std::future::pending()));
-    let _link = Upgrade::spawn_after_punch(stream.control(), session, punch);
+    let _link = Upgrade::spawn_after_punch(stream.control(), session, punch, None);
     end.send_replace(true);
     let wait = tokio::time::timeout(Duration::from_secs(1), stream.control().closed());
     wait.await
@@ -394,3 +397,6 @@ fn relay_replying_from_another_local_address_is_not_a_direct_path() {
     assert!(!is_relay_alias(relay, other_port));
     assert!(!is_relay_alias(relay, remote));
 }
+
+#[path = "upgrade_hold_tests.rs"]
+mod hold;

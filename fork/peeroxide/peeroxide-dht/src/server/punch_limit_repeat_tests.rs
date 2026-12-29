@@ -253,6 +253,7 @@ async fn pending(punch: PunchState, rt: &UdxRuntime) -> Pending {
         },
         remote_udx_id: 1,
         punch: Some(punch),
+        punch_socket: true,
         keep: None,
         relay: None,
         limits: Default::default(),

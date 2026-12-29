@@ -14,11 +14,12 @@ use super::opts::ServerOpts;
 use super::plan::Plan;
 use super::punch::PunchState;
 use crate::hyperdht::{
-    AbortOnDrop, DirectSource, PeerConnection, RelayAddress, RelayPaired, RelayPath, RelayThrough,
-    Upgrade, pair_via_relay,
+    AbortOnDrop, DirectSource, Learn, PeerConnection, RelayAddress, RelayPaired, RelayPath,
+    RelayThrough, Upgrade, pair_via_relay,
 };
 use crate::hyperdht_messages::RelayThroughInfo;
 use crate::messages::Ipv4Peer;
+use crate::rpc::DhtHandle;
 
 /// How long a slot waits for the relay pair: the DHT lookup plus the 15 s pairing.
 pub(super) const RELAY_HOLD: Duration = Duration::from_secs(30);
@@ -155,8 +156,10 @@ pub(super) async fn finish_relayed(
     id: u64,
     internal: UnboundedSender<Internal>,
     tx: mpsc::Sender<PeerConnection>,
+    dht: DhtHandle,
 ) {
-    if serve_relayed(p, paired, id, &internal, tx).await.is_none() {
+    let served = serve_relayed(p, paired, id, &internal, tx, dht);
+    if served.await.is_none() {
         let _ = internal.send(Internal::RelayDone { id, direct: false });
     }
 }
@@ -180,6 +183,7 @@ async fn serve_relayed(
     id: u64,
     internal: &UnboundedSender<Internal>,
     tx: mpsc::Sender<PeerConnection>,
+    dht: DhtHandle,
 ) -> Option<()> {
     let RelayPaired {
         socket,
@@ -204,7 +208,14 @@ async fn serve_relayed(
         socket: p.socket.clone(),
         remote_id: p.remote_udx_id,
     };
-    let link = Upgrade::spawn(control, session, direct);
+    // The node's own socket is never held: a plan without a punch runs on it.
+    let keep = p.keep.clone().filter(|_| p.punch_socket);
+    let learn = keep.map(|reuse| Learn {
+        dht,
+        reuse,
+        key: p.noise.remote_public_key,
+    });
+    let link = Upgrade::spawn(control, session, direct, learn);
     let mut path = link.path();
     let secret = conn::session(p.stream, &p.noise, p.limits).await?;
     let key = p.noise.remote_public_key;

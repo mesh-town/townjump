@@ -17,7 +17,7 @@ use super::handle::HyperDhtHandle;
 use super::keypair::KeyPair;
 use super::limits::NodeLimits;
 use super::relay::{
-    AbortOnDrop, RelayLink, RelayPaired, RelayRole, Upgrade, addresses_for, pair_via_relay,
+    AbortOnDrop, Learn, RelayLink, RelayPaired, RelayRole, Upgrade, addresses_for, pair_via_relay,
 };
 use super::stream::{establish_on_stream, establish_stream_limited};
 use super::types::HyperDhtError;
@@ -43,6 +43,8 @@ pub(super) struct PunchCtx {
     pub local_stream_id: u32,
     /// Private candidates probed next to the punch rounds; empty off the shared-address path.
     pub lan: Vec<Ipv4Peer>,
+    /// Both sides agreed on reusable sockets.
+    pub reusable: bool,
     /// Limits for the stream that runs over the relay.
     pub limits: NodeLimits,
 }
@@ -135,7 +137,12 @@ impl HyperDhtHandle {
             },
         };
         let punch = punch.map(|p| self.with_socket(p));
-        over_relay(&ctx, stream, paired, punch)
+        let learn = ctx.reusable.then(|| Learn {
+            dht: self.dht.clone(),
+            reuse: self.reuse.clone(),
+            key: ctx.nw_result.remote_public_key,
+        });
+        over_relay(&ctx, stream, paired, punch, learn)
             .await
             .map(Relayed::Over)
     }
@@ -217,6 +224,7 @@ async fn over_relay(
     stream: UdxStream,
     paired: RelayPaired,
     punch: Option<SocketTask>,
+    learn: Option<Learn>,
 ) -> Result<PeerConnection, HyperDhtError> {
     let RelayPaired {
         socket,
@@ -241,7 +249,7 @@ async fn over_relay(
     let mut conn =
         PeerConnection::with_remote_addr(ss, nw.remote_public_key, relay_addr, socket, None);
     let link = match punch {
-        Some(punch) => Upgrade::spawn_after_punch(control, session, punch),
+        Some(punch) => Upgrade::spawn_after_punch(control, session, punch, learn),
         None => RelayLink::relayed_only(control, session),
     };
     conn.set_relay(link);

@@ -107,6 +107,12 @@ impl Reuse {
         records.map_or_else(Vec::new, |r| r.iter().map(|k| k.socket.clone()).collect())
     }
 
+    /// Test view: how many sockets are held.
+    #[cfg(test)]
+    pub(crate) fn held_count(&self) -> usize {
+        lock(&self.inner).held.len()
+    }
+
     /// Test hook: make the next `hold` return no lease (as when `recv_start` fails).
     #[cfg(test)]
     pub(crate) fn fail_next_hold(&self) {

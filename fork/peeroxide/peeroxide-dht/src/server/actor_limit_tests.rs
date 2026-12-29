@@ -138,6 +138,7 @@ async fn pending(st: &State) -> Pending {
         },
         remote_udx_id: 1,
         punch: None,
+        punch_socket: false,
         keep: None,
         relay: None,
         limits: st.dht.limits.clone(),
@@ -256,6 +257,7 @@ async fn call_with_a_relay(st: &mut State, pool: &SocketPool, slot: &[u8]) -> (u
     let relay = relay::attempt(Plan::Holepunch, None, Some(&named_relay()));
     let pending = Pending {
         punch: Some(punch),
+        punch_socket: true,
         relay,
         ..pending(st).await
     };
@@ -324,7 +326,14 @@ async fn a_pair_after_the_client_arrived_reports_a_direct_path() {
         };
         let (internal, mut notices) = mpsc::unbounded_channel();
         let (tx, _connections) = mpsc::channel(1);
-        tokio::spawn(relay::finish_relayed(p, paired, 4, internal, tx));
+        tokio::spawn(relay::finish_relayed(
+            p,
+            paired,
+            4,
+            internal,
+            tx,
+            st.dht.dht().clone(),
+        ));
         let notice = notices.recv().await.expect("a notice");
         assert!(matches!(
             notice,
@@ -352,7 +361,15 @@ async fn a_pair_that_cannot_connect_reports_no_direct_path() {
         };
         let (internal, mut notices) = mpsc::unbounded_channel();
         let (tx, _connections) = mpsc::channel(1);
-        relay::finish_relayed(pending(&st).await, paired, 4, internal, tx).await;
+        relay::finish_relayed(
+            pending(&st).await,
+            paired,
+            4,
+            internal,
+            tx,
+            st.dht.dht().clone(),
+        )
+        .await;
         let notice = notices.recv().await.expect("a notice");
         assert!(matches!(
             notice,
@@ -383,7 +400,14 @@ async fn closed_by_the_client(st: &State) -> Internal {
     let control = client.stream.control();
     let (internal, mut notices) = mpsc::unbounded_channel();
     let (tx, mut connections) = mpsc::channel(1);
-    tokio::spawn(relay::finish_relayed(p, paired, 4, internal, tx));
+    tokio::spawn(relay::finish_relayed(
+        p,
+        paired,
+        4,
+        internal,
+        tx,
+        st.dht.dht().clone(),
+    ));
     // The keys of `pending` are the same in both directions.
     let raw = client.stream.into_async_stream();
     let (noise, key) = (client.noise, CLIENT);

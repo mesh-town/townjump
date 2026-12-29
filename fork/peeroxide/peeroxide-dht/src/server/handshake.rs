@@ -323,6 +323,7 @@ async fn wire(
         socket,
         noise,
         remote_udx_id,
+        punch_socket: prep.punch.is_some(),
         punch: prep.punch.take(),
         keep,
         relay,

@@ -36,6 +36,8 @@ pub(super) struct Pending {
     pub(super) remote_udx_id: u32,
     /// The puzzle, when both sides are behind NAT.
     pub(super) punch: Option<PunchState>,
+    /// `socket` is a punch socket, not the node's own. It stays set when the puzzle leaves.
+    pub(super) punch_socket: bool,
     /// Set when both sides agreed on reusable sockets: keep the socket after the connect.
     pub(super) keep: Option<Reuse>,
     /// The relay pairing in progress, when the handshake named a relay.
@@ -110,12 +112,11 @@ pub(super) async fn finish(p: Pending, addr: SocketAddr, tx: mpsc::Sender<PeerCo
         noise,
         remote_udx_id,
         punch,
+        punch_socket: punched,
         keep,
         limits,
         ..
     } = p;
-    // Decided before the puzzle is destroyed: only a punch socket may be held.
-    let punched = punch.is_some();
     // The client may have reached a birthday socket of the puzzle instead of the primary one.
     let moved = punch.as_ref().and_then(PunchState::moved_socket);
     let socket = adopt_moved_socket(&stream, socket, moved, remote_udx_id, addr).await;

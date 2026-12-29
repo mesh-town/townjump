@@ -1,6 +1,7 @@
 //! Client side of blind-relay use: relay choice and token, the role in a pair, shared small types.
 // JS: hyperdht/lib/connect.js:498-536
 
+mod learn;
 mod link;
 mod pair;
 mod select;
@@ -15,6 +16,7 @@ use tokio::task::JoinHandle;
 use crate::hyperdht_messages::RelayThroughInfo;
 use crate::messages::Ipv4Peer;
 
+pub(crate) use learn::Learn;
 pub(crate) use link::RelayLink;
 #[cfg(test)]
 pub(crate) use pair::RelaySession;

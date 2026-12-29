@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 
 use super::conn::{Pending, finish};
-use crate::hyperdht::{LINGER, NodeLimits, Reuse, alloc_stream_id};
+use crate::hyperdht::{LINGER, NodeLimits, PeerConnection, Reuse, alloc_stream_id};
 use crate::noise_wrap::NoiseWrapResult;
 
 const REMOTE_ID: u32 = 4242;
@@ -54,6 +54,7 @@ async fn server_holds_the_socket_while_the_peer_is_silent() {
         noise: noise(),
         remote_udx_id: REMOTE_ID,
         punch: None,
+        punch_socket: false,
         keep: Some(reuse.clone()),
         relay: None,
         limits: NodeLimits::default(),
@@ -79,4 +80,47 @@ async fn server_holds_the_socket_while_the_peer_is_silent() {
         "the socket expired while the connection lives"
     );
     drop(conn);
+}
+
+/// `finish` for a peer that answers nothing, with no puzzle left in the slot.
+async fn finish_without_puzzle(punch_socket: bool) -> (Reuse, UdxSocket, PeerConnection) {
+    let rt = UdxRuntime::new().expect("runtime");
+    let (socket, peer) = (bound(&rt).await, bound(&rt).await);
+    let peer_addr = peer.local_addr().await.expect("peer address");
+    let reuse = Reuse::new(Arc::new(|_, _, _| {}));
+    let stream = rt.create_stream(alloc_stream_id()).await.expect("stream");
+    stream
+        .connect(&socket, REMOTE_ID, peer_addr)
+        .await
+        .expect("connect");
+    let pending = Pending {
+        stream,
+        socket: socket.clone(),
+        noise: noise(),
+        remote_udx_id: REMOTE_ID,
+        punch: None,
+        punch_socket,
+        keep: Some(reuse.clone()),
+        relay: None,
+        limits: NodeLimits::default(),
+    };
+    let (tx, mut incoming) = mpsc::channel(1);
+    finish(pending, peer_addr, tx).await;
+    let conn = timeout(Duration::from_secs(2), incoming.recv()).await;
+    let conn = conn.expect("no connection in 2 s").expect("channel closed");
+    (reuse, socket, conn)
+}
+
+#[tokio::test]
+async fn a_client_that_came_before_the_relay_holds_the_punch_socket() {
+    let (reuse, socket, _conn) = finish_without_puzzle(true).await;
+    assert!(reuse.is_held(&socket), "the punch socket is not held");
+    assert_eq!(reuse.route_sockets(&noise().remote_public_key).len(), 1);
+}
+
+#[tokio::test]
+async fn the_node_socket_is_never_held() {
+    let (reuse, socket, _conn) = finish_without_puzzle(false).await;
+    assert!(!reuse.is_held(&socket), "the node socket is held");
+    assert_eq!(reuse.route_sockets(&noise().remote_public_key).len(), 1);
 }

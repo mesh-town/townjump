@@ -12,7 +12,7 @@ use libudx::{StreamControl, UdxSocket};
 use tokio::sync::{oneshot, watch};
 
 use super::pair::RelaySession;
-use super::{AbortOnDrop, RelayLink, RelayPath};
+use super::{AbortOnDrop, Learn, RelayLink, RelayPath};
 use crate::hyperdht::connection::ConnectResult;
 use crate::hyperdht::types::HyperDhtError;
 
@@ -43,17 +43,29 @@ pub(crate) struct Upgrade;
 impl Upgrade {
     /// Supervise `control` with a direct path source; the relay `session` stays open until the switch
     /// is confirmed or the stream closes. The task is detached: dropping the link keeps it.
+    /// With `learn`, a confirmed switch holds the direct socket and looks for a route.
     pub(crate) fn spawn(
         control: StreamControl,
         session: RelaySession,
         direct: DirectSource,
+        learn: Option<Learn>,
     ) -> RelayLink {
         let (tx, rx) = watch::channel(RelayPath::Relayed);
         let (socket, remote_id, target) = target_of(&control, direct);
         let relay = relay_addr(&control);
-        crate::spawn_unit::spawn_unit(supervise(
-            control, session, tx, relay, socket, remote_id, target,
-        ));
+        let relayed = Supervised {
+            control,
+            session,
+            tx,
+            relay,
+        };
+        let direct = Direct {
+            socket,
+            remote_id,
+            target,
+            learn,
+        };
+        crate::spawn_unit::spawn_unit(supervise(relayed, direct));
         RelayLink::from_path(rx)
     }
 
@@ -63,6 +75,7 @@ impl Upgrade {
         control: StreamControl,
         session: RelaySession,
         mut punch: PunchTask,
+        learn: Option<Learn>,
     ) -> RelayLink {
         let (tx, rx) = watch::channel(RelayPath::Relayed);
         let relay = relay_addr(&control);
@@ -80,8 +93,21 @@ impl Upgrade {
             let Some((remote_id, addr)) = remote_of(&result) else {
                 return stay_relayed(control, session, tx, relay).await;
             };
-            let target = Target::Ready(addr);
-            supervise(control, session, tx, relay, socket, remote_id, target).await;
+            // The node's own socket stands in for a punch without one: never hold it.
+            let learn = learn.filter(|_| result.udx_socket.is_some());
+            let relayed = Supervised {
+                control,
+                session,
+                tx,
+                relay,
+            };
+            let direct = Direct {
+                socket,
+                remote_id,
+                target: Target::Ready(addr),
+                learn,
+            };
+            supervise(relayed, direct).await;
         });
         RelayLink::from_path(rx)
     }
@@ -176,16 +202,36 @@ async fn stay_relayed(
     hold_relay(control, session, relay).await;
 }
 
-/// Every step races the stream closing; a confirmed switch closes the relay and flips the path.
-async fn supervise(
+/// The relayed connection that a supervisor watches.
+struct Supervised {
     control: StreamControl,
     session: RelaySession,
     tx: watch::Sender<RelayPath>,
     relay: Option<SocketAddr>,
+}
+
+/// The direct path that it moves the stream to.
+struct Direct {
     socket: UdxSocket,
     remote_id: u32,
     target: Target,
-) {
+    learn: Option<Learn>,
+}
+
+/// Every step races the stream closing; a confirmed switch closes the relay and flips the path.
+async fn supervise(relayed: Supervised, direct: Direct) {
+    let Supervised {
+        control,
+        session,
+        tx,
+        relay,
+    } = relayed;
+    let Direct {
+        socket,
+        remote_id,
+        target,
+        learn,
+    } = direct;
     let closed = control.closed();
     tokio::pin!(closed);
     let switched = tokio::select! {
@@ -193,27 +239,41 @@ async fn supervise(
         _ = relay_gone(&control, relay, session.ended()) => return session.close().await,
         done = switch(&control, &socket, remote_id, target) => done,
     };
-    if !switched {
+    let Some(addr) = switched else {
         tokio::select! {
             _ = &mut closed => {}
             _ = relay_gone(&control, relay, session.ended()) => {}
         }
         return session.close().await;
-    }
+    };
+    // Held before the path turns direct; the lease lives as long as the stream.
+    let lease = learn.as_ref().and_then(|l| l.hold(&socket));
     session.close().await;
     tx.send_replace(RelayPath::Direct);
+    if let Some(learn) = learn.filter(|_| lease.is_some()) {
+        tokio::select! {
+            _ = &mut closed => return,
+            _ = learn.route(socket.clone(), addr) => {}
+        }
+    }
     // The direct socket's receive loop stops with its last handle: hold it while the stream is alive.
     closed.await;
     drop(socket);
 }
 
-/// Move the stream, tell the peer, wait for its first direct packet, confirm back. `false`: stay on the relay.
-async fn switch(control: &StreamControl, socket: &UdxSocket, id: u32, target: Target) -> bool {
+/// Move the stream, tell the peer, wait for its first direct packet, confirm back. The result is
+/// the address the stream moved to; `None`: stay on the relay.
+async fn switch(
+    control: &StreamControl,
+    socket: &UdxSocket,
+    id: u32,
+    target: Target,
+) -> Option<SocketAddr> {
     let addr = match target {
         Target::Ready(addr) => addr,
         Target::Wait(rx) => match rx.await {
             Ok(addr) => addr,
-            Err(_) => return false,
+            Err(_) => return None,
         },
     };
     tracing::debug!(target: "peeroxide_dht::hyperdht::relay", %addr, id, "upgrade: moving the stream to the direct path");
@@ -223,16 +283,16 @@ async fn switch(control: &StreamControl, socket: &UdxSocket, id: u32, target: Ta
         Ok(changed) => changed,
         Err(e) => {
             tracing::debug!(target: "peeroxide_dht::hyperdht::relay", "change_remote failed: {e}");
-            return false;
+            return None;
         }
     };
     if changed.await.is_err() {
         tracing::debug!(target: "peeroxide_dht::hyperdht::relay", "upgrade: change_remote not confirmed");
-        return false;
+        return None;
     }
     if !matches!(control.try_send_message(&[]), Ok(true)) {
         tracing::debug!(target: "peeroxide_dht::hyperdht::relay", "upgrade: MESSAGE not sent");
-        return false;
+        return None;
     }
     tracing::debug!(target: "peeroxide_dht::hyperdht::relay", "upgrade: MESSAGE sent, waiting for the peer");
     let ok = direct.await.is_ok();
@@ -242,7 +302,7 @@ async fn switch(control: &StreamControl, socket: &UdxSocket, id: u32, target: Ta
         let _ = control.try_send_message(&[]);
     }
     tracing::debug!(target: "peeroxide_dht::hyperdht::relay", ok, "upgrade: direct path wait finished");
-    ok
+    ok.then_some(addr)
 }
 
 #[cfg(test)]

@@ -45,7 +45,8 @@ fn on_paired(st: &mut State, id: u64, paired: RelayPaired, internal: &UnboundedS
         st.relayed.insert(id, Relayed { punch, deadline });
     }
     let (tx, done) = (st.incoming.clone(), internal.clone());
-    crate::spawn_unit::spawn_unit(relay::finish_relayed(pending, paired, id, done, tx));
+    let dht = st.dht.dht().clone();
+    crate::spawn_unit::spawn_unit(relay::finish_relayed(pending, paired, id, done, tx, dht));
 }
 
 /// The relayed connection of slot `id` went direct (`direct`) or closed.

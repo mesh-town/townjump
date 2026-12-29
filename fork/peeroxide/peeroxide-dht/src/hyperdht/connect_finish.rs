@@ -131,14 +131,11 @@ impl HyperDhtHandle {
         runtime: &UdxRuntime,
         opts: &ConnectOpts,
     ) -> Result<PeerConnection, AttemptError> {
-        // A retry by route: the server answered over the socket of an earlier connection.
-        if handshaken.remote_payload.relay_through.is_none()
-            && let Some(via) = handshaken.via.take()
-        {
+        // A retry by route: the server answered over the socket of an earlier connection and
+        // dials the client there (never a relayed reply). A relay that it names changes nothing.
+        if let Some(via) = handshaken.via.take() {
             return Ok(self.finish_via(handshaken, via).await?);
         }
-        // Relay-through ends the route retry: free the stream registered on the route socket now.
-        drop(handshaken.via.take());
         let Handshaken {
             relay,
             nw_result,
@@ -256,6 +253,7 @@ impl HyperDhtHandle {
             server_address: hs_result.server_address.clone(),
             local_stream_id,
             lan,
+            reusable,
             limits: self.limits.clone(),
         };
         let Some(role) = role else {

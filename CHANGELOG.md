@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- A connection that moves from a relay to the direct path now keeps its socket and remembers the route when the peer
+  answers on it. The next connections to this peer go direct at once. Both sides need reusable sockets.
+- Fix: a connection over a remembered route works with a server that names a relay.
+- Fix: a server keeps the node socket out of the held sockets when a client reaches it before the relay does.
 - Server: a new call of a client that a relay can reach stops the old hole punches of that client. Before, the node
   also answered the dials that the client dropped. A node with a random NAT replaces the old punch of every client. A
   proven direct path lets parallel dials run side by side. A node on the beat starts no punch with a random NAT when a
