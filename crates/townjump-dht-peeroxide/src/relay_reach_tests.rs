@@ -163,6 +163,21 @@ mod checked_relay {
         };
         assert_eq!(address, Some(expected));
     }
+
+    /// No beat comes at all here: the check runs on the ticks of the node.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn becomes_open_on_the_beat_without_a_beat() {
+        let f = setup_checked().await;
+        f.relay.set_on_beat(true);
+
+        let reach = f.when_check_ends().await;
+
+        assert_eq!(
+            reach.firewall,
+            NatKind::Open,
+            "the self-check waits for a beat: {reach:?}"
+        );
+    }
 }
 
 mod relay_without_self_announce {
