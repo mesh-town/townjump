@@ -6,7 +6,7 @@ use crate::hyperdht::{RelayPaired, pair_via_relay};
 use crate::relay_service::RelayServiceConfig;
 use crate::relay_service::test_net::{RelayNet, Who, node, pair, relay_net};
 
-/// The relay sends a keepalive every 5 s, so the silence is noticed up to 5 s after it starts.
+/// The tests set the relay to send a keepalive after 5 s without a packet, so the silence is noticed up to 5 s after it starts.
 const KEEP_ALIVE: Duration = Duration::from_secs(5);
 /// How long the default rule waits: six repeats at the shortest RTO of 1 s.
 const SIX_REPEATS: Duration = Duration::from_secs(13);
@@ -53,6 +53,7 @@ mod control_connection_of_a_silent_client {
 fn with_limit(silence_limit: Option<Duration>) -> RelayServiceConfig {
     RelayServiceConfig {
         silence_limit,
+        quiet_keep_alive: KEEP_ALIVE,
         ..RelayServiceConfig::default()
     }
 }

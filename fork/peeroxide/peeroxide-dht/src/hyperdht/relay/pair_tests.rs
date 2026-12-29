@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use super::super::test_support::{TestNet, TestPeer, net};
 use super::{RelayPaired, RelaySession, pair_via_relay};
 use crate::hyperdht::HyperDhtError;
+use crate::secret_stream::BEAT_GRACE;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(5);
 
@@ -120,6 +121,35 @@ async fn session_close_unpairs() {
         "pairings_active = {}",
         n.relay.stats().pairings_active
     );
+}
+
+#[tokio::test]
+async fn the_pair_follows_the_pace_of_its_node() {
+    let n = net().await;
+    let (pa, _pb, _, _) = pair_both(&n).await;
+    let mut seen = pa.session.keep_alive_seen.clone().expect("a real session");
+    let dht = n.a.handle.dht();
+    let next = |seen: &tokio::sync::watch::Receiver<Option<Duration>>| seen.borrow().expect("on");
+    assert!(next(&seen) <= KEEP_ALIVE);
+    // A keepalive is not moved by a beat soon after a write, and the pairing has just written.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    dht.set_on_beat(true);
+    changed(&mut seen).await;
+    assert!(next(&seen) > KEEP_ALIVE * 4, "not on the beat");
+
+    dht.beat();
+    changed(&mut seen).await;
+    assert!(next(&seen) <= BEAT_GRACE, "no keepalive at the beat");
+
+    dht.set_on_beat(false);
+    changed(&mut seen).await;
+    assert!(next(&seen) <= KEEP_ALIVE, "not on its own timer");
+}
+
+async fn changed(seen: &mut tokio::sync::watch::Receiver<Option<Duration>>) {
+    let changed = tokio::time::timeout(Duration::from_secs(5), seen.changed());
+    changed.await.expect("no change").expect("the mux is gone");
 }
 
 #[tokio::test]

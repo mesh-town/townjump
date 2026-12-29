@@ -14,6 +14,7 @@ use super::super::keypair::KeyPair;
 use super::super::reuse::Lease;
 use super::super::types::HyperDhtError;
 use super::AbortOnDrop;
+use super::paced::Paced;
 use crate::blind_relay::BlindRelayClient;
 use crate::messages::Ipv4Peer;
 use crate::protomux::Mux;
@@ -36,6 +37,9 @@ pub(crate) struct RelaySession {
     ended: watch::Receiver<bool>,
     #[cfg(test)]
     signal: Option<tokio::sync::oneshot::Sender<()>>,
+    /// The time to the next keepalive of the control connection, after each change of the pace.
+    #[cfg(test)]
+    keep_alive_seen: Option<watch::Receiver<Option<Duration>>>,
 }
 
 /// The parts of a real session (a test fake has none).
@@ -76,6 +80,8 @@ impl RelaySession {
             ended,
             #[cfg(test)]
             signal: None,
+            #[cfg(test)]
+            keep_alive_seen: None,
         }
     }
 
@@ -87,6 +93,7 @@ impl RelaySession {
             live: None,
             ended,
             signal: Some(tx),
+            keep_alive_seen: None,
         };
         (session, rx)
     }
@@ -184,13 +191,13 @@ async fn pair_chain(
     let relay_addr = conn.remote_addr.ok_or_else(|| {
         HyperDhtError::StreamEstablishment("relay connection has no remote_addr".into())
     })?;
-    if !keep_alive.is_zero() {
-        conn.stream.set_keep_alive(keep_alive);
-    }
     let (socket, lease) = (conn.socket.clone(), conn.lease.take());
     // A dead service stream ends the session too: its reader never wakes after a failed retransmission.
     let service_closed = conn.stream.get_ref().peer().closed();
-    let (mux, run) = Mux::new(conn.stream);
+    let stream = Paced::new(conn.stream, dht.dht().pace_watch(), keep_alive);
+    #[cfg(test)]
+    let keep_alive_seen = stream.keep_alive_seen();
+    let (mux, run) = Mux::new(stream);
     let (task, ended) = spawn_mux(run, service_closed, local_stream_id);
     let mut client = BlindRelayClient::open(&mux, Some(key_pair.public_key.to_vec())).await?;
     // From here the session owns the shutdown, so an early error still unpairs and closes.
@@ -209,7 +216,12 @@ async fn pair_chain(
     let reply = client
         .pair(is_initiator, &token, u64::from(local_stream_id))
         .await;
-    let session = RelaySession::wrap(live(client), ended);
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut session = RelaySession::wrap(live(client), ended);
+    #[cfg(test)]
+    {
+        session.keep_alive_seen = Some(keep_alive_seen);
+    }
     let remote_id = u32::try_from(reply?.remote_id).map_err(|_| {
         HyperDhtError::StreamEstablishment("relay remote_id out of u32 range".into())
     })?;

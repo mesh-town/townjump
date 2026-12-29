@@ -38,10 +38,12 @@ pub(super) async fn accept_loop(svc: Service, mut incoming: mpsc::Receiver<PeerC
 
 /// Drive the relay session of one control connection; the rest of the connection (socket
 /// lease, relay link) lives until the session ends.
-async fn run_session(svc: Service, conn: PeerConnection) {
+async fn run_session(svc: Service, mut conn: PeerConnection) {
     let socket = conn.socket.clone();
     let remote_public_key = conn.remote_public_key;
     conn.stream.get_ref().set_silence_limit(svc.silence_limit);
+    // The client keeps the connection alive: see `RelayServiceConfig::quiet_keep_alive`.
+    conn.stream.set_quiet_keep_alive(svc.quiet_keep_alive);
     let (mux, run) = Mux::new(conn.stream);
     svc.tasks.spawn(run);
     run_relay_session(

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::time::{Instant, timeout};
 
-use super::{Pace, PaceWatch};
+use super::{Change, Pace, PaceWatch};
 
 const PERIOD: Duration = Duration::from_secs(3);
 const LONG: Duration = Duration::from_secs(3600);
@@ -130,4 +130,45 @@ async fn own_timers_after_an_unread_beat_wait_for_the_period() {
     pace.beat();
     pace.set_on_beat(false);
     assert_eq!(waited(&mut watch).await.as_secs(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn change_tells_each_switch_of_the_mode() {
+    let pace = Arc::<Pace>::default();
+    let mut watch = pace.watch();
+    assert!(timeout(LONG, watch.change()).await.is_err());
+    pace.set_on_beat(true);
+    assert_eq!(watch.change().await, Change::OnBeat);
+    pace.set_on_beat(false);
+    assert_eq!(watch.change().await, Change::OwnTimers);
+}
+
+#[tokio::test(start_paused = true)]
+async fn change_tells_a_beat_once() {
+    let (pace, mut watch) = on_beat();
+    let other = Arc::clone(&pace);
+    at(5, move || other.beat());
+    assert_eq!(watch.change().await, Change::Beat);
+    pace.beat();
+    pace.beat();
+    assert_eq!(watch.change().await, Change::Beat);
+    assert!(timeout(LONG, watch.change()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn change_tells_the_mode_before_the_beat() {
+    let pace = Arc::<Pace>::default();
+    let mut watch = pace.watch();
+    pace.set_on_beat(true);
+    pace.beat();
+    assert_eq!(watch.change().await, Change::OnBeat);
+    assert_eq!(watch.change().await, Change::Beat);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_wait_for_a_change_loses_nothing() {
+    let (pace, mut watch) = on_beat();
+    assert!(timeout(PERIOD, watch.change()).await.is_err());
+    pace.beat();
+    assert_eq!(watch.change().await, Change::Beat);
 }

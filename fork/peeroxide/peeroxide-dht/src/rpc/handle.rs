@@ -105,8 +105,8 @@ impl DhtHandle {
 
 impl DhtHandle {
     /// Whether the node sends its maintenance packets only on [`Self::beat`]: the pings of the relays that hold the
-    /// record of a server, and the pings and the refresh of the routing table. `false`, the default: each packet
-    /// goes out on its own timer. Answers, searches and announces do not wait for a beat.
+    /// record of a server, the pings and the refresh of the routing table, and the keepalives of the connections to
+    /// blind relays. `false`, the default: each packet goes out on its own timer. Answers, searches and announces do not wait for a beat.
     pub fn set_on_beat(&self, on: bool) {
         self.pace.set_on_beat(on);
     }

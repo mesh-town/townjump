@@ -38,8 +38,8 @@ impl PeeroxideDht {
 
     /// For a device that saves its battery: the node sends its maintenance packets only on [`Self::beat`], so the
     /// radio wakes once for all of them. These are the keepalives of the tunnels, the pings of the relays that hold
-    /// the record of its server, and the pings and the refresh of the routing table. `false`, the default: each
-    /// packet goes out on its own timer, 3 to 40 s.
+    /// the record of its server, the pings and the refresh of the routing table, and the keepalives of the
+    /// connections to blind relays. `false`, the default: each packet goes out on its own timer, 3 to 40 s.
     pub fn set_on_beat(&self, on: bool) {
         self.node.tunnels.set_on_beat(on);
         self.node.handle.dht().set_on_beat(on);

@@ -3,6 +3,7 @@
 
 mod learn;
 mod link;
+mod paced;
 mod pair;
 mod select;
 #[cfg(test)]

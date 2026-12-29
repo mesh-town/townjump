@@ -57,6 +57,9 @@ mod idle_tests;
 #[path = "nat_tests.rs"]
 mod nat_tests;
 #[cfg(test)]
+#[path = "quiet_tests.rs"]
+mod quiet_tests;
+#[cfg(test)]
 #[path = "relays_tests.rs"]
 mod relays_tests;
 mod session;
@@ -72,6 +75,7 @@ use tokio::sync::mpsc;
 
 use crate::blind_relay::{BlindRelayServer, BlindRelayServerConfig, MatchedPairing};
 use crate::hyperdht::{HyperDhtHandle, KeyPair, ServerEvent};
+use crate::secret_stream::BEAT_LIMIT;
 use crate::server::Server;
 
 use bridge::bridge_matched_pairings;
@@ -92,6 +96,10 @@ pub struct RelayServiceConfig {
     pub announce: bool,
     /// Pause before the next try when the first announce failed.
     pub(crate) announce_retry: Duration,
+    /// How long a control connection has no packet in either direction before the relay sends a keepalive. The
+    /// client sends its own, on its timer or on its beat, so the relay stays silent and does not wake it. A client
+    /// that sleeps longer still needs its NAT mapping: hence [`BEAT_LIMIT`], shorter than the time a NAT keeps it.
+    pub(crate) quiet_keep_alive: Duration,
     /// Admission callback for connecting peers; `true` refuses (silence, no reply). `None` admits all.
     pub peer_firewall: Option<crate::server::Firewall>,
     /// How long a control connection repeats packets to a silent client before it fails, for clients that sleep.
@@ -106,6 +114,7 @@ impl Default for RelayServiceConfig {
             sweep_interval: Duration::from_secs(30),
             announce: true,
             announce_retry: announce::ANNOUNCE_RETRY,
+            quiet_keep_alive: BEAT_LIMIT,
             peer_firewall: None,
             silence_limit: None,
         }
@@ -119,6 +128,7 @@ impl std::fmt::Debug for RelayServiceConfig {
             .field("sweep_interval", &self.sweep_interval)
             .field("announce", &self.announce)
             .field("announce_retry", &self.announce_retry)
+            .field("quiet_keep_alive", &self.quiet_keep_alive)
             .field(
                 "peer_firewall",
                 &self.peer_firewall.as_ref().map(|_| "<callback>"),
@@ -137,6 +147,8 @@ struct Service {
     tasks: TaskSet,
     /// See [`RelayServiceConfig::silence_limit`].
     silence_limit: Option<Duration>,
+    /// See [`RelayServiceConfig::quiet_keep_alive`].
+    quiet_keep_alive: Duration,
 }
 
 /// Errors from running the relay service.
@@ -204,6 +216,7 @@ pub fn run_relay_server(
         sockets,
         tasks: tasks.clone(),
         silence_limit: config.silence_limit,
+        quiet_keep_alive: config.quiet_keep_alive,
     };
     tasks.spawn(accept::accept_loop(service, incoming));
 

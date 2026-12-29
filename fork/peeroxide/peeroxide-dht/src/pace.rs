@@ -1,7 +1,8 @@
 //! When the maintenance packets of a node go out: each on its own timer, or all together on a beat that the
 //! owner of the node gives. A device that saves its battery gives a rare beat, so its radio wakes once for all.
 //! Not from the JS reference, where every packet has its own timer.
-//! Readers: `server::keepalive` (relay pings) and `rpc::node_tick` (pings and refresh of the routing table).
+//! Readers: `server::keepalive` (relay pings), `rpc::node_tick` (pings and refresh of the routing table) and
+//! `hyperdht::relay::paced` (keepalives of the connections to blind relays).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,13 +49,22 @@ impl Pace {
 
     pub(crate) fn watch(self: &Arc<Self>) -> PaceWatch {
         let beats = self.beats.subscribe();
-        let seen = beats.borrow().count;
+        let Beats { on, count } = *beats.borrow();
         PaceWatch {
             beats,
-            seen,
+            seen: count,
+            mode: on,
             _pace: Arc::clone(self),
         }
     }
+}
+
+/// What [`PaceWatch::change`] saw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    OnBeat,
+    OwnTimers,
+    Beat,
 }
 
 /// One reader of the pace.
@@ -62,6 +72,8 @@ pub(crate) struct PaceWatch {
     beats: watch::Receiver<Beats>,
     /// The number of beats at the last look.
     seen: u64,
+    /// The mode that [`Self::change`] told last, at the start the mode of [`Pace::watch`].
+    mode: bool,
     /// Keeps the sender: `changed()` never fails.
     _pace: Arc<Pace>,
 }
@@ -69,6 +81,33 @@ pub(crate) struct PaceWatch {
 impl PaceWatch {
     pub(crate) fn on_beat(&self) -> bool {
         self.beats.borrow().on
+    }
+
+    /// The mode that the next [`Self::change`] compares with.
+    pub(crate) fn mode(&self) -> bool {
+        self.mode
+    }
+
+    /// Ends at the next change of the mode or beat; a change of the mode comes before a beat. Cancel safe.
+    pub(crate) async fn change(&mut self) -> Change {
+        loop {
+            if let Some(change) = self.take_change() {
+                return change;
+            }
+            let _ = self.beats.changed().await;
+        }
+    }
+
+    fn take_change(&mut self) -> Option<Change> {
+        let on = self.on_beat();
+        if on != self.mode {
+            self.mode = on;
+            return Some(match on {
+                true => Change::OnBeat,
+                false => Change::OwnTimers,
+            });
+        }
+        self.take_beat().then_some(Change::Beat)
     }
 
     /// Whether there was a beat since the last call; several missed beats count as one.
