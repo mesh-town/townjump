@@ -6,6 +6,7 @@ use libudx::{UdxRuntime, UdxSocket, UdxStream};
 
 use super::config::ConnectOpts;
 use super::connect_flow::Handshaken;
+use super::connect_hedge::Route;
 use super::connection::{ConnectResult, PeerConnection};
 use super::handle::HyperDhtHandle;
 use super::keypair::KeyPair;
@@ -35,8 +36,30 @@ impl Via {
 }
 
 impl HyperDhtHandle {
+    /// `retry_route` as a future that owns what it uses, so that it can outlive the connect.
+    /// It gets no holepunch filter: a route never punches, and the filter holds what the caller
+    /// put in it (a punch ticket) for as long as the future lives.
+    pub(super) fn owned_route(
+        &self,
+        key_pair: &KeyPair,
+        remote_public_key: [u8; 32],
+        runtime: &UdxRuntime,
+        opts: &ConnectOpts,
+    ) -> Route<PeerConnection> {
+        let (me, key_pair) = (self.clone(), key_pair.clone());
+        let runtime = UdxRuntime::shared(runtime.handle());
+        let opts = ConnectOpts {
+            holepunch: None,
+            ..opts.clone()
+        };
+        Box::pin(async move {
+            me.retry_route(&key_pair, &remote_public_key, &runtime, &opts)
+                .await
+        })
+    }
+
     /// PEER_HANDSHAKE straight to the server over the socket of an earlier connection; `None`
-    /// (no route, any failure) sends the caller on to FIND_PEER. `Reuse::route_failed` counts
+    /// (no route, any failure) leaves the connection to the dial. `Reuse::route_failed` counts
     /// the failure and decides whether the route goes.
     pub(super) async fn retry_route(
         &self,
@@ -52,6 +75,10 @@ impl HyperDhtHandle {
         #[cfg(test)]
         if self.reuse.take_fail_next_route() {
             return self.route_failed(remote_public_key, &route.socket, own_lease, "injected");
+        }
+        #[cfg(test)]
+        if let Some(delay) = self.reuse.take_route_delay() {
+            tokio::time::sleep(delay).await;
         }
         let via = match Via::open(runtime, &route.socket).await {
             Ok(via) => via,
@@ -111,7 +138,7 @@ impl HyperDhtHandle {
         own_lease: bool,
         why: &str,
     ) -> Option<PeerConnection> {
-        tracing::debug!(why, "retry_route: route failed, falling back to FIND_PEER");
+        tracing::debug!(why, "retry_route: route failed, leaving it to the dial");
         self.reuse.route_failed(key, socket, own_lease);
         None
     }

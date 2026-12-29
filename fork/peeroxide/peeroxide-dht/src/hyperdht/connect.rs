@@ -14,6 +14,7 @@ use crate::rpc::UserRequestParams;
 use super::config::ConnectOpts;
 use super::connect_finish::AttemptError;
 use super::connect_flow::Handshaken;
+use super::connect_hedge::hedged;
 use super::connect_payload::client_payload;
 use super::connect_route::Via;
 use super::connect_trace::trace;
@@ -95,8 +96,9 @@ impl HyperDhtHandle {
             .await
     }
 
-    /// One attempt: the route of an earlier connection (only in the first attempt), then the
-    /// explicit addresses or the cached ones of the target, then the holder search.
+    /// One attempt: the dial (explicit addresses or the cached ones of the target, then the holder
+    /// search). In the first attempt the route of an earlier connection goes first; the dial starts
+    /// when the route fails or stays silent for a second (`connect_hedge`).
     pub(super) async fn connect_attempt(
         &self,
         key_pair: &KeyPair,
@@ -106,31 +108,35 @@ impl HyperDhtHandle {
         opts: &ConnectOpts,
         first: bool,
     ) -> Result<PeerConnection, AttemptError> {
-        // JS `connect.js:171-190`: the route of an earlier connection first, FIND_PEER on failure.
-        if first
-            && opts.reusable_socket
-            && let Some(conn) = self
-                .retry_route(key_pair, &remote_public_key, runtime, opts)
+        // Boxed: inline, the future of the search overflows the stack of a thread in a debug build.
+        let dial = Box::pin(async {
+            #[cfg(test)]
+            self.reuse.note_dial();
+            // JS `connect.js:353-377`: explicit addresses first, else the cached ones of the target.
+            let cached;
+            let pre = if relay_addresses.is_empty() {
+                cached = self
+                    .relay_cache
+                    .lock()
+                    .map(|c| c.get(&remote_public_key))
+                    .unwrap_or_default();
+                let hit = if cached.is_empty() { "miss" } else { "hit" };
+                tracing::debug!("connect: pre-relays n={} (cache {hit})", cached.len());
+                &cached[..]
+            } else {
+                relay_addresses
+            };
+            self.find_and_connect(key_pair, remote_public_key, pre, runtime, opts)
                 .await
-        {
-            return Ok(conn);
-        }
-        // JS `connect.js:353-377`: explicit addresses first, else the cached ones of the target.
-        let cached;
-        let pre = if relay_addresses.is_empty() {
-            cached = self
-                .relay_cache
-                .lock()
-                .map(|c| c.get(&remote_public_key))
-                .unwrap_or_default();
-            let hit = if cached.is_empty() { "miss" } else { "hit" };
-            tracing::debug!("connect: pre-relays n={} (cache {hit})", cached.len());
-            &cached[..]
+        });
+        // JS `connect.js:171-190` waits for the route to end before FIND_PEER; here a silent route
+        // does not hold up the dial.
+        if first && opts.reusable_socket {
+            let route = self.owned_route(key_pair, remote_public_key, runtime, opts);
+            hedged(route, dial).await
         } else {
-            relay_addresses
-        };
-        self.find_and_connect(key_pair, remote_public_key, pre, runtime, opts)
-            .await
+            dial.await
+        }
     }
 
     /// JS `connectThroughNode`: PEER_HANDSHAKE to `relay` and the Noise reply. `opts` carries

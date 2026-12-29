@@ -41,6 +41,12 @@ struct Inner {
     /// Test hook: the next route retry fails before its handshake.
     #[cfg(test)]
     fail_next_route: AtomicBool,
+    /// Test hook: the next route retry waits this long before its handshake.
+    #[cfg(test)]
+    delay_next_route: Mutex<Option<Duration>>,
+    /// Test view: how many dials have started.
+    #[cfg(test)]
+    dials: AtomicU64,
     /// Test hook: the next `hold` returns no lease.
     #[cfg(test)]
     fail_next_hold: AtomicBool,
@@ -72,6 +78,10 @@ impl Reuse {
                 #[cfg(test)]
                 fail_next_route: AtomicBool::new(false),
                 #[cfg(test)]
+                delay_next_route: Mutex::new(None),
+                #[cfg(test)]
+                dials: AtomicU64::new(0),
+                #[cfg(test)]
                 fail_next_hold: AtomicBool::new(false),
             }),
         }
@@ -97,6 +107,33 @@ impl Reuse {
     #[cfg(test)]
     pub(crate) fn take_fail_next_route(&self) -> bool {
         self.inner.fail_next_route.swap(false, Ordering::Relaxed)
+    }
+
+    /// Test hook: make the next route retry wait before its handshake.
+    #[cfg(test)]
+    pub(crate) fn delay_next_route(&self, delay: Duration) {
+        *self.inner.delay_next_route.lock().expect("delay lock") = Some(delay);
+    }
+
+    /// The armed delay; disarms it.
+    #[cfg(test)]
+    pub(crate) fn take_route_delay(&self) -> Option<Duration> {
+        self.inner
+            .delay_next_route
+            .lock()
+            .expect("delay lock")
+            .take()
+    }
+
+    /// Test view: count a dial that started.
+    #[cfg(test)]
+    pub(crate) fn note_dial(&self) {
+        self.inner.dials.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dials(&self) -> u64 {
+        self.inner.dials.load(Ordering::Relaxed)
     }
 
     /// Test view: the sockets of the records kept for `key`.

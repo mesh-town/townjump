@@ -89,6 +89,9 @@ mod route;
 #[path = "reuse_live_keep_tests.rs"]
 mod keep;
 
+#[path = "reuse_live_hedge_tests.rs"]
+mod hedge;
+
 /// Scenario preconditions.
 struct Opts {
     client_reusable: bool,
