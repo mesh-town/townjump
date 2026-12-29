@@ -27,6 +27,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   is for the other side: a peer that keeps the tunnels alive on its beat gets a keepalive only after 25 s without a packet.
   In peeroxide-dht: `DhtHandle::set_on_beat`, `DhtHandle::beat`, `SecretStream::keep_alive_within`,
   `SecretStream::set_quiet_keep_alive`. Without these calls nothing changes.
+- Blind relay: `PeeroxideRelay::set_on_beat` and `PeeroxideRelay::beat` do the same for the node of a relay: its pings
+  and the refresh of its routing table wait for the beat. The packets of its clients do not wait.
 - libudx: in a flow of data, one ACK confirms two packets, so a downloading device sends about half as many packets.
   The ACK of a single packet waits at most 10 ms. A repeated packet, an out-of-order packet, the end of the stream
   and the first 32 packets after a pause get the ACK at once, as before. The packet format is the same. Before, each data packet got its own

@@ -135,6 +135,31 @@ async fn unannounced_relay_sends_no_pings() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn relay_on_the_beat_pings_its_holders_only_on_a_beat() {
+    // given: a relay that pings its holders, then its node goes on the beat
+    let n = relay_net(RelayServiceConfig::default()).await;
+    let holders = pinged_holders(service(&n)).await;
+    let dht = n.relay_node.handle.dht();
+    dht.set_on_beat(true);
+
+    // then: no ping without a beat
+    assert_no_more_pings(&holders).await;
+
+    // when: one beat comes
+    let beat = Instant::now();
+    dht.beat();
+
+    // then: each holder answers one ping
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for port in &holders {
+        let pings = Server::pings_to(*port);
+        let answered = pings.iter().filter(|(at, ok)| *ok && *at > beat).count();
+        assert_eq!(answered, 1, "pings to node {port} after the beat");
+    }
+    n.service.expect("service handle").close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn close_ends_the_pings() {
     // given: a relay that pings its holders
     let mut n = relay_net(RelayServiceConfig::default()).await;

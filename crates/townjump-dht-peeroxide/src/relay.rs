@@ -86,6 +86,24 @@ impl PeeroxideRelay {
             .map(|addr| RelayAddress { public_key, addr }))
     }
 
+    /// For a device that saves its battery, as [`crate::PeeroxideDht::set_on_beat`]: the relay node sends the pings of the
+    /// nodes that hold its record and the pings and the refresh of its routing table only on [`Self::beat`]. `false`,
+    /// the default: each packet goes out on its own timer. The packets of the clients and of their pairs do not wait.
+    pub fn set_on_beat(&self, on: bool) {
+        self.node.handle.dht().set_on_beat(on);
+    }
+
+    /// Sends the maintenance packets that are due; nothing unless [`Self::set_on_beat`] is on. Give a beat at least
+    /// every 20 s: clients reach a relay behind a NAT through the mappings that these packets keep open.
+    pub fn beat(&self) {
+        self.node.handle.dht().beat();
+    }
+
+    /// How many beats the relay node got since its start; `None` — its packets go out on their own timers.
+    pub fn beats(&self) -> Option<u64> {
+        self.node.handle.dht().beats()
+    }
+
     /// Stops the relay service (all its tasks; the announce, if any, is withdrawn while the node is alive,
     /// within about 6 s), then destroys the node and frees its port.
     pub async fn close(mut self) {
@@ -191,3 +209,7 @@ mod relay_restart_tests;
 #[cfg(test)]
 #[path = "relay_reach_tests.rs"]
 mod relay_reach_tests;
+
+#[cfg(test)]
+#[path = "relay_beat_tests.rs"]
+mod relay_beat_tests;
