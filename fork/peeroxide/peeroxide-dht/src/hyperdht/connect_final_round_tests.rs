@@ -204,6 +204,7 @@ async fn punch(
         remote_token: None,
         round: 1,
         addresses: vec![],
+        on_drop: crate::hyperdht::connect_hang_up::OnDrop::TellPeer,
     };
     let result = race_punch(fr, &mut p, &mut rx).await.expect("Connected");
     (result, p, rx)

@@ -127,7 +127,7 @@ pub(super) fn round_payload(
 }
 
 /// Payload that tells the client to give up (JS `_abort`).
-pub(super) fn abort_payload(round: u64) -> HolepunchPayload {
+pub(crate) fn abort_payload(round: u64) -> HolepunchPayload {
     HolepunchPayload {
         error: ERROR_ABORTED,
         firewall: FIREWALL_UNKNOWN,

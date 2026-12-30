@@ -68,3 +68,4 @@ mod withdraw_time_tests;
 
 pub use handle::Server;
 pub use opts::{Firewall, FirewallInput, ServerOpts};
+pub(crate) use reply::abort_payload;

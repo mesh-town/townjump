@@ -22,6 +22,7 @@ use super::connect_fast_open::{
     punched_result, send_probe,
 };
 use super::connect_final_round::FinalRound;
+use super::connect_hang_up::OnDrop;
 use super::connection::ConnectResult;
 use super::handle::HyperDhtHandle;
 use super::relay::{HolepunchFilter, gate_punch};
@@ -39,6 +40,7 @@ impl HyperDhtHandle {
         runtime: &UdxRuntime,
         local_stream_id: u32,
         filter: Option<&HolepunchFilter>,
+        on_drop: OnDrop,
     ) -> Result<ConnectResult, HyperDhtError> {
         // Node-shaped multi-round client holepunch loop (JS `lib/connect.js`):
         //   1. Up to `HOLEPUNCH_MAX_PROBE_ROUNDS` probe rounds (`punching=false`); each reply feeds
@@ -318,6 +320,7 @@ impl HyperDhtHandle {
             remote_token: cached_reply_token,
             round: last_round.saturating_add(1),
             addresses: puncher.punch_addresses(),
+            on_drop,
         };
         self.run_final_round(fr, &mut puncher, &mut event_rx).await
     }

@@ -12,6 +12,16 @@ use super::handle::DhtHandle;
 /// Ids of sessions, process-wide; 0 means "no session".
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
+impl DhtHandle {
+    /// This handle without its session: the end of that session does not cancel its calls.
+    pub(crate) fn outside_session(&self) -> DhtHandle {
+        DhtHandle {
+            session_id: None,
+            ..self.clone()
+        }
+    }
+}
+
 /// Scope of DHT requests: calls made through [`Session::dht`] belong to it, and
 /// [`Session::destroy`] (also on drop) stops them (no retries, no timeouts, callers get an
 /// error). The routing table is not touched. The session stays usable after `destroy`.

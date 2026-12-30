@@ -21,6 +21,7 @@ pub(crate) mod connect_fast_open;
 mod connect_final_round;
 mod connect_finish;
 mod connect_flow;
+mod connect_hang_up;
 mod connect_hedge;
 mod connect_holders;
 mod connect_holepunch;

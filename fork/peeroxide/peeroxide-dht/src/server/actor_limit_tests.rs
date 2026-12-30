@@ -469,3 +469,6 @@ mod pair;
 
 #[path = "actor_proof_tests.rs"]
 mod proof;
+
+#[path = "actor_abort_tests.rs"]
+mod abort;

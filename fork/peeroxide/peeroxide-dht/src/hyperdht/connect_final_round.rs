@@ -20,6 +20,7 @@ use super::connect_fast_open::{
     Raced, build_punch, final_reply_error, holepunch_request, next_connected, or_connected,
     punched_result,
 };
+use super::connect_hang_up::{HangUp, OnDrop};
 use super::connection::ConnectResult;
 use super::handle::HyperDhtHandle;
 use super::types::HyperDhtError;
@@ -43,6 +44,7 @@ pub(super) struct FinalRound<'a> {
     pub remote_token: Option<[u8; 32]>,
     pub round: u64,
     pub addresses: Vec<Ipv4Peer>,
+    pub on_drop: OnDrop,
 }
 
 impl HyperDhtHandle {
@@ -52,7 +54,20 @@ impl HyperDhtHandle {
         puncher: &mut Holepuncher,
         event_rx: &mut UnboundedReceiver<HolepunchEvent>,
     ) -> Result<ConnectResult, HyperDhtError> {
-        if let Some((addr, socket)) = self.send_final_request(&fr, puncher, event_rx).await? {
+        // Armed before the request: it can reach the peer even when no reply comes back.
+        let abort_round = fr.round.saturating_add(1);
+        let mut hang_up = HangUp::new(
+            &self.dht,
+            fr.relay,
+            fr.target,
+            fr.sp,
+            fr.hp_id,
+            abort_round,
+            fr.on_drop,
+        );
+        let early = self.send_final_request(&fr, puncher, event_rx, &mut hang_up);
+        if let Some((addr, socket)) = early.await? {
+            hang_up.disarm();
             return Ok(punched_result(
                 fr.nw_result,
                 fr.remote_payload,
@@ -61,7 +76,11 @@ impl HyperDhtHandle {
                 Some(socket),
             ));
         }
-        race_punch(fr, puncher, event_rx).await
+        let punched = race_punch(fr, puncher, event_rx).await;
+        if punched.is_ok() {
+            hang_up.disarm();
+        }
+        punched
     }
 
     /// Sends the `punching=true` request and folds the reply into `puncher`.
@@ -72,6 +91,7 @@ impl HyperDhtHandle {
         fr: &FinalRound<'_>,
         puncher: &mut Holepuncher,
         event_rx: &mut UnboundedReceiver<HolepunchEvent>,
+        hang_up: &mut HangUp,
     ) -> Result<Option<(SocketAddr, UdxSocket)>, HyperDhtError> {
         let final_outbound_token: [u8; 32] = rand::random();
         let punch_payload = build_punch(
@@ -124,6 +144,7 @@ impl HyperDhtHandle {
 
             if let Ok(reply_hp) = fr.sp.decrypt(&hp_result.payload) {
                 if let Err(e) = final_reply_error(reply_hp.error) {
+                    hang_up.disarm();
                     puncher.destroy();
                     return Err(e);
                 }
@@ -142,6 +163,7 @@ impl HyperDhtHandle {
                 }
                 // JS REMOTE_NOT_HOLEPUNCHING (connect.js:749-750): the peer will not punch back.
                 if !reply_hp.punching {
+                    hang_up.disarm();
                     puncher.destroy();
                     return Err(HyperDhtError::HolepunchFailed);
                 }

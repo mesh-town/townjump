@@ -154,6 +154,7 @@ async fn the_filter_sees_the_nat_kind_from_the_samples() {
         &h.runtime,
         1,
         Some(&filter),
+        crate::hyperdht::connect_hang_up::OnDrop::TellPeer,
     );
     let out = tokio::time::timeout(Duration::from_secs(10), out).await;
     assert!(matches!(

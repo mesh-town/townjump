@@ -256,3 +256,18 @@ starts the usual connect at once; a route that answers in time starts nothing el
 - A route that lost runs to its end. If it fails, the failure counts for the route. If the peer answers late, the node
   closes that connection, so the peer sees one more connection that ends at once.
 - A failure does not count when the route got a new address after the retry began.
+
+## D20. hyperdht: the caller reports an abort also when the dial is dropped
+
+The reference sends `PEER_HOLEPUNCH` with `error: ABORTED` when its code calls `abort()` on a connect. Here a caller
+gives up when it drops the dial, and no code of the dial runs after that. This node sends the same message from the drop.
+Without it the peer punches until its own window ends.
+
+- The message goes out when the punching round was sent and the punch ends without a connection: the time runs out,
+  the punch cannot start, the punch is aborted, the request fails, or the dial is dropped.
+- It does not go out after a connection, after an error in the reply of the peer, or after a reply that says the peer
+  does not punch.
+- It does not go out when the dial also probes the local network: both paths use one handshake of the peer, and the
+  abort would end it.
+- It goes over the node socket with the same relay, target and holepunch id. The node repeats the request when no
+  reply comes. The content of the reply is not used.

@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- A client that gives up on a hole punch now tells the peer, also when the application drops the dial. The peer stops
+  its punch at once. Before, it sent packets until its own window ended.
 - A connection that moves from a relay to the direct path now keeps its socket and remembers the route when the peer
   answers on it. The next connections to this peer go direct at once. Both sides need reusable sockets.
 - Fix: a connection over a remembered route works with a server that names a relay.

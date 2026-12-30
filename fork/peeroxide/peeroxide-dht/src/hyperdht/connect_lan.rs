@@ -13,6 +13,7 @@ use crate::messages::Ipv4Peer;
 
 use super::config::ConnectOpts;
 use super::connect_fast_open::punched_result;
+use super::connect_hang_up::OnDrop;
 use super::connect_relayed::PunchCtx;
 use super::connection::ConnectResult;
 use super::handle::HyperDhtHandle;
@@ -151,6 +152,11 @@ impl HyperDhtHandle {
         runtime: &UdxRuntime,
         filter: Option<&HolepunchFilter>,
     ) -> Result<ConnectResult, HyperDhtError> {
+        let on_drop = if ctx.lan.is_empty() {
+            OnDrop::TellPeer
+        } else {
+            OnDrop::StaySilent
+        };
         let punch = self.run_holepunch_rounds(
             &ctx.nw_result,
             &ctx.remote_payload,
@@ -160,6 +166,7 @@ impl HyperDhtHandle {
             runtime,
             ctx.local_stream_id,
             filter,
+            on_drop,
         );
         if ctx.lan.is_empty() {
             return punch.await;

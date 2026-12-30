@@ -9,6 +9,7 @@ use tokio::task::JoinHandle;
 
 use crate::hyperdht::config::HyperDhtConfig;
 use crate::hyperdht::connect_fast_open::add_probe_sample;
+use crate::hyperdht::connect_hang_up::OnDrop;
 use crate::hyperdht::connection::ConnectResult;
 use crate::hyperdht::handle::HyperDhtHandle;
 use crate::hyperdht::types::HyperDhtError;
@@ -125,13 +126,19 @@ fn remote_payload() -> NoisePayload {
 
 /// Starts the rounds; open_session goes to the server's puzzle address: the same bare socket.
 fn start_rounds(h: &Harness) -> Rounds {
+    start_rounds_with(h, OnDrop::TellPeer)
+}
+
+fn start_rounds_with(h: &Harness, on_drop: OnDrop) -> Rounds {
     let handle = h.handle.clone();
     let relay = h.relay.clone();
     let runtime = Arc::clone(&h.runtime);
     let (nw, payload) = (nw_result(), remote_payload());
     tokio::spawn(async move {
         handle
-            .run_holepunch_rounds(&nw, &payload, &relay, &[9; 32], &relay, &runtime, 1, None)
+            .run_holepunch_rounds(
+                &nw, &payload, &relay, &[9; 32], &relay, &runtime, 1, None, on_drop,
+            )
             .await
     })
 }
@@ -393,3 +400,6 @@ mod final_reply;
 
 #[path = "connect_holepunch_limit_tests.rs"]
 mod limit;
+
+#[path = "connect_hang_up_tests.rs"]
+mod hang_up;
