@@ -106,26 +106,29 @@ mod outside_ip_of_two_sources {
     }
 
     #[test]
-    fn the_mode_address_goes_first() {
-        let got = outside_ip_of(Some(MODE), Some(&seen("5.6.7.8")));
-        assert_eq!(got, Some(MODE));
+    fn the_observed_address_goes_first() {
+        let got = outside_ip_of(Some(&seen("5.6.7.8")), Some(MODE));
+        assert_eq!(got, Some(Ipv4Addr::new(5, 6, 7, 8)));
     }
 
     #[test]
-    fn the_observed_host_counts_without_a_port() {
-        let got = outside_ip_of(None, Some(&seen("5.6.7.8")));
-        assert_eq!(got, Some(Ipv4Addr::new(5, 6, 7, 8)));
+    fn the_mode_address_counts_without_an_observed_one() {
+        assert_eq!(outside_ip_of(None, Some(MODE)), Some(MODE));
+        for host in ["::1", "garbage", "", "0.0.0.0"] {
+            let got = outside_ip_of(Some(&seen(host)), Some(MODE));
+            assert_eq!(got, Some(MODE), "host {host:?}");
+        }
     }
 
     #[test]
     fn a_host_that_is_not_ipv4_is_none() {
         for host in ["::1", "garbage", "", "0.0.0.0"] {
             assert_eq!(
-                outside_ip_of(None, Some(&seen(host))),
+                outside_ip_of(Some(&seen(host)), None),
                 None,
                 "host {host:?}"
             );
         }
-        assert_eq!(outside_ip_of(None, None), None);
+        assert_eq!(outside_ip_of(None, Some(Ipv4Addr::UNSPECIFIED)), None);
     }
 }

@@ -21,20 +21,21 @@ pub(crate) fn node_mode(mode: &DhtMode) -> NodeMode {
     }
 }
 
-/// The host of `declared`, else the host of `observed`. A host that is not a numeric IPv4, or is `0.0.0.0`, is no address.
-fn outside_ip_of(declared: Option<Ipv4Addr>, observed: Option<&Ipv4Peer>) -> Option<Ipv4Addr> {
-    declared
-        .or_else(|| observed?.host.parse().ok())
-        .filter(|host| !host.is_unspecified())
+/// The host of `observed`, else the one of `declared`: the mode keeps its address after the outside address changes.
+/// A host that is not a numeric IPv4, or is `0.0.0.0`, is no address.
+fn outside_ip_of(observed: Option<&Ipv4Peer>, declared: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
+    let known = |host: &Ipv4Addr| !host.is_unspecified();
+    let observed = observed.and_then(|peer| peer.host.parse().ok());
+    observed.filter(known).or(declared.filter(known))
 }
 
 impl Node {
-    /// The IPv4 address other nodes see: the address of the node mode, else the one from the answers of other nodes.
+    /// The IPv4 address other nodes see: the one from their answers, else the address of the node mode.
     pub async fn outside_ip(&self) -> Result<Option<Ipv4Addr>, DhtError> {
         self.check_alive()?;
         let observed = self.handle.remote_address().await.map_err(map_error)?;
         let declared = self.mode().address.map(|address| *address.ip());
-        Ok(outside_ip_of(declared, observed.as_ref()))
+        Ok(outside_ip_of(observed.as_ref(), declared))
     }
 
     pub fn mode(&self) -> NodeMode {
