@@ -42,6 +42,43 @@ mod local_port {
     }
 }
 
+mod outside_ip {
+    use super::*;
+    use crate::native_testnet_tests::{DEFAULT_SIZE, POLL_STEP, native_testnet};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn of_an_isolated_node_is_none() {
+        let node = isolated_node().await;
+        let ip = within(OFFLINE_WAIT, "outside_ip", node.outside_ip()).await;
+        let _ = node.destroy().await;
+        assert!(matches!(ip, Ok(None)), "got {ip:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn of_a_node_behind_a_nat_is_the_address_its_peers_see() {
+        let net = native_testnet(DEFAULT_SIZE).await;
+        let node = net.firewalled_dht(None).await;
+        let known = async {
+            loop {
+                if let Some(ip) = node.outside_ip().await.expect("outside_ip") {
+                    return ip;
+                }
+                tokio::time::sleep(POLL_STEP).await;
+            }
+        };
+        let ip = within(LISTEN_WAIT, "outside_ip", known).await;
+        let _ = node.destroy().await;
+        assert_eq!(ip, Ipv4Addr::LOCALHOST);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn of_a_destroyed_node_fails_with_node_destroyed() {
+        let node = destroyed_node().await;
+        let ip = within(OFFLINE_WAIT, "outside_ip", node.outside_ip()).await;
+        assert!(matches!(ip, Err(DhtError::Destroyed)), "got {ip:?}");
+    }
+}
+
 mod connect_direct {
     use super::*;
 

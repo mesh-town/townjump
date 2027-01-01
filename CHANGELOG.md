@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- `PeeroxideDht::outside_ip` gives the IPv4 address other nodes see this node at. Behind a NAT, it is the outside address
+  of the router.
 - A client that gives up on a hole punch now tells the peer, also when the application drops the dial. The peer stops
   its punch at once. Before, it sent packets until its own window ended.
 - A connection that moves from a relay to the direct path now keeps its socket and remembers the route when the peer

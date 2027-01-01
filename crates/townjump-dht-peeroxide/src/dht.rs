@@ -6,7 +6,7 @@ use crate::node::{Node, fork_pair};
 use crate::opts_map::fork_connect_opts;
 use crate::server::PeeroxideServer;
 use std::fmt;
-use std::net::{SocketAddr, SocketAddrV4};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::Duration;
 use townjump_dht::{
@@ -67,6 +67,13 @@ impl PeeroxideDht {
     /// The mark set by [`Self::set_quiet`] for the peer `remote`.
     pub fn is_quiet(&self, remote: [u8; 32]) -> bool {
         self.node.tunnels.is_quiet(remote)
+    }
+
+    /// The IPv4 address other nodes see this node at: behind a NAT, the outside address of the router. `None` while it
+    /// is not known: the node needs answers of three other nodes that agree. After a network change it can go back to
+    /// `None` and then to a new address.
+    pub async fn outside_ip(&self) -> Result<Option<Ipv4Addr>, DhtError> {
+        self.node.outside_ip().await
     }
 }
 

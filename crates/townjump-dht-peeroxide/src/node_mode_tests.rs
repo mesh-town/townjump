@@ -92,3 +92,40 @@ mod non_ipv4_host {
         }
     }
 }
+
+mod outside_ip_of_two_sources {
+    use super::*;
+
+    const MODE: Ipv4Addr = Ipv4Addr::new(1, 2, 3, 4);
+
+    fn seen(host: &str) -> Ipv4Peer {
+        Ipv4Peer {
+            host: host.to_string(),
+            port: 0,
+        }
+    }
+
+    #[test]
+    fn the_mode_address_goes_first() {
+        let got = outside_ip_of(Some(MODE), Some(&seen("5.6.7.8")));
+        assert_eq!(got, Some(MODE));
+    }
+
+    #[test]
+    fn the_observed_host_counts_without_a_port() {
+        let got = outside_ip_of(None, Some(&seen("5.6.7.8")));
+        assert_eq!(got, Some(Ipv4Addr::new(5, 6, 7, 8)));
+    }
+
+    #[test]
+    fn a_host_that_is_not_ipv4_is_none() {
+        for host in ["::1", "garbage", "", "0.0.0.0"] {
+            assert_eq!(
+                outside_ip_of(None, Some(&seen(host))),
+                None,
+                "host {host:?}"
+            );
+        }
+        assert_eq!(outside_ip_of(None, None), None);
+    }
+}
